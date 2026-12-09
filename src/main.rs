@@ -1,5 +1,5 @@
-// release: no console window
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+// no console window, in debug builds too: only the app window opens
+#![windows_subsystem = "windows"]
 //! No network port is opened. The window talks to this code inside the process.
 //! No SQL text ever comes from the page: only table ids, column names (checked) and bound values.
 mod impact;
@@ -154,6 +154,10 @@ async fn health(State(app): State<App>, h: HeaderMap, Json(_): Json<Value>) -> R
     json_sql(&who(&app, &h)?.1, include_str!("health.sql")).await
 }
 
+async fn stats(State(app): State<App>, h: HeaderMap, Json(_): Json<Value>) -> R<Response> {
+    json_sql(&who(&app, &h)?.1, include_str!("stats.sql")).await
+}
+
 async fn rows(State(app): State<App>, h: HeaderMap, Json(p): Json<Pick>) -> R<Json<Value>> {
     let mut cl = open(&who(&app, &h)?.1).await?;
     let tx = ro(&mut cl).await?;
@@ -209,6 +213,7 @@ fn router() -> Router {
         .route("/api/logout", post(logout))
         .route("/api/schema", post(schema))
         .route("/api/health", post(health))
+        .route("/api/stats", post(stats))
         .route("/api/rows", post(rows))
         .route("/api/impact", post(impact_h))
         .route("/api/script", post(script))

@@ -4,7 +4,8 @@ PostgreSQL için Windows masaüstü aracı. Veritabanını **yalnız okur**.
 
 pgAdmin'de olmayan işlere odaklanır:
 
-- **Diyagram**: tüm şemanın ER diyagramı. Çizgi rengi, ana kayıt silinince ne olacağını gösterir (birlikte silinir, bağı kopar, silmeyi engeller).
+- **Diyagram**: tüm şemanın ER diyagramı. Çizgi rengi, ana kayıt silinince ne olacağını gösterir (birlikte silinir, bağı kopar, silmeyi engeller). Çizgi uçları ilişkinin türünü gösterir (çok kayıt, 1:1, ana kayıt zorunlu ya da boş olabilir). Şema seçilir, view'lar eklenir. SVG ve PNG olarak iner.
+- **Pano**: veritabanının durumu grafiklerle: sağlık göstergeleri, yapı kalitesi (açıklama, anahtar, FK indeksi payı), en büyük tablolar, okuma şekli, ölü kayıt, yazma yoğunluğu. Sayılar istatistik görünümlerinden gelir, kayıt okunmaz.
 - **Silme etkisi**: kayıt seç, silinirse hangi tabloda hangi kaydın etkileneceğini gör. Silme ve geri alma SQL'i metin olarak iner, araç kendisi silmez.
 - **Riskli tablolar**, **sözlük**, **tüm tablolarda arama**, **yapı karşılaştırma**.
 - **Canlı durum** ve **denetim**: kilitler, açık işlemler, indeks, bakım, güvenlik/KVKK, PostGIS, ayar önerisi.

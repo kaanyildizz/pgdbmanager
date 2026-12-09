@@ -12,6 +12,9 @@ create table events_25 partition of events for values from ('2025-01-01') to ('2
 create table events_26 partition of events for values from ('2026-01-01') to ('2027-01-01');
 create table bad(id int primary key, customer_id int not null references customers on delete set null);
 create table logs(customer_id int, msg text);
+create table customer_profile(customer_id int primary key references customers on delete cascade, bio text);
+create view order_totals as select o.customer_id, count(*) as n from orders o join order_items i on i.order_id = o.id group by 1;
+create materialized view top_customers as select c.id, c.name, t.n from customers c join order_totals t on t.customer_id = c.id with no data;
 create schema "Arşiv"; create table "Arşiv"."Müşteri Notu"("Not ID" int primary key, "müşteri" int references customers on delete cascade, "a'b\c" text);
 create function f() returns trigger language plpgsql as 'begin return old; end';
 create trigger t_del before delete on orders for each row execute function f();
@@ -25,6 +28,7 @@ insert into invoices(order_id,total) select id,9.9 from orders where customer_id
 insert into payments select id,id,'\xdead','null' from invoices where id%2=0;
 insert into events select i,1+i%50,date '2025-11-01'+i,array['a,b','ç"',null] from generate_series(1,120) i;
 insert into bad values(1,3);
+insert into customer_profile values(1,'ilk müşteri'),(2,null);
 insert into logs values(1,'x'),(999,'yetim'),(998,'yetim');
 insert into "Arşiv"."Müşteri Notu" values(1,5,E'x''\y'),(2,5,null);
 analyze;

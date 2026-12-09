@@ -8,7 +8,8 @@ PostgreSQL için masaüstü araç. Veritabanını yalnız okur.
 
 Solda menü, yanında tablo listesi var. Tabloyu bir kez seç, üç tablo ekranı da onu gösterir. Açıklama için `?` üstünde bekle.
 
-- **Diyagram**: çizgi rengi, ana kayıt silinince ne olacağını gösterir. Tabloya tıkla, sürükle, tekerlekle yaklaş.
+- **Diyagram**: çizgi rengi, ana kayıt silinince ne olacağını gösterir. Çizgi uçları ilişkinin türünü gösterir: çatal çok kayıt, tek çizgi 1:1, çift çizgi ana kayıt zorunlu, halka ana kayıt boş olabilir. Tabloya tıkla, sürükle, tekerlekle yaklaş. Soldaki kutudan şema seç. "Görünümler" view'ları ekler. Taşıdığın tablolar uygulama açık kaldıkça yerinde kalır, ↺ yerine koyar. "Çıktı al" menüsünden SVG ya da PNG indir.
+- **Pano**: veritabanının durumu grafiklerle. Sağlık ve yapı kalitesi göstergeleri İyi / Dikkat / Kötü der. Çubuğa tıkla, tablonun sözlüğü açılır.
 - **Silme etkisi**: kayıt seç, "Silersem ne olur?" de. Silme ve geri alma SQL'i indir.
 - **Sözlük**: tablonun kolonları. "Tüm tablolar" seçiliyken PDF tam sözlüğü verir.
 - **Riskli tablolar**: silme zinciri en uzun tablolar üstte.

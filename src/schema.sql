@@ -33,8 +33,24 @@ SELECT json_build_object(
      -- SET NULL on a NOT NULL column: the delete fails, so it blocks
      k.confdeltype = 'n' AND EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = k.conrelid AND a.attnum = ANY (k.conkey) AND a.attnotnull
        AND (coalesce(jsonb_typeof(to_jsonb(k)->'confdelsetcols'), 'null') <> 'array' OR to_jsonb(k)->'confdelsetcols' @> to_jsonb(a.attnum))) AS bad,
+     -- one to one: a plain unique index on exactly the FK columns
+     EXISTS (SELECT 1 FROM pg_index i WHERE i.indrelid = k.conrelid AND i.indisunique AND i.indisvalid AND i.indpred IS NULL AND i.indexprs IS NULL
+       AND (i.indkey::int2[])[0:i.indnkeyatts - 1] @> k.conkey AND (i.indkey::int2[])[0:i.indnkeyatts - 1] <@ k.conkey) AS uq,
+     -- optional: a child row may point to no parent
+     EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = k.conrelid AND a.attnum = ANY (k.conkey) AND NOT a.attnotnull) AS opt,
      ARRAY(SELECT a.attname FROM unnest(k.conkey) WITH ORDINALITY u(n, o) JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = u.n ORDER BY o) AS cc,
      ARRAY(SELECT a.attname FROM unnest(k.confkey) WITH ORDINALITY u(n, o) JOIN pg_attribute a ON a.attrelid = k.confrelid AND a.attnum = u.n ORDER BY o) AS pc
    FROM pg_constraint k
-   WHERE k.contype = 'f' AND coalesce(to_jsonb(k)->>'conparentid', '0') = '0') f)
+   WHERE k.contype = 'f' AND coalesce(to_jsonb(k)->>'conparentid', '0') = '0') f),
+ -- views and the tables (or views) they read from. Extension views are left out.
+ 'views', (SELECT coalesce(json_agg(v ORDER BY v.schema, v.name), '[]') FROM (
+   SELECT c.oid::int8 AS oid, n.nspname AS schema, c.relname AS name, c.relkind = 'm' AS mat, obj_description(c.oid, 'pg_class') AS comment,
+     (SELECT coalesce(json_agg(json_build_object('n', a.attname, 't', format_type(a.atttypid, a.atttypmod)) ORDER BY a.attnum), '[]')
+      FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped) AS cols,
+     ARRAY(SELECT DISTINCT d.refobjid::int8 FROM pg_rewrite w
+       JOIN pg_depend d ON d.classid = 'pg_rewrite'::regclass AND d.objid = w.oid AND d.refclassid = 'pg_class'::regclass AND d.deptype = 'n'
+       WHERE w.ev_class = c.oid AND d.refobjid <> c.oid) AS deps
+   FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+   WHERE c.relkind IN ('v', 'm') AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+     AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e')) v)
 )::text

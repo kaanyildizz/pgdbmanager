@@ -22,7 +22,12 @@ summary{cursor:pointer}.scroll{overflow-x:auto}
 .chk{border:1px solid var(--line);border-radius:8px;margin-bottom:8px;background:#fff}.chk>summary,.chk>.row{padding:11px 14px;display:flex;gap:10px;align-items:center}.chk .t{font-weight:500}.chk>.in{border-top:1px solid var(--line)}.chk>.in>p{padding:10px 14px;margin:0}
 .kv{display:flex;flex-wrap:wrap;gap:14px 36px;padding:14px}.kv b{display:block;font-size:17px;font-weight:600}
 svg text{font:12px "Segoe UI",system-ui,sans-serif;fill:#18222c}svg .tn{font-weight:600;fill:#fff}svg .ty{fill:#5a6775;font-size:11px}
-.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:12px;color:var(--dim)}.legend i{display:inline-block;width:18px;border-top:3px solid;vertical-align:middle;margin-right:6px}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:12px;color:var(--dim)}.legend svg{vertical-align:middle;margin-right:6px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-bottom:14px}.tile,.box{background:#fff;border:1px solid var(--line);border-radius:8px;break-inside:avoid}
+.tile{padding:10px 14px}.tile span{color:var(--dim);font-size:12px}.tile b{display:block;font-size:22px;font-weight:600;font-variant-numeric:tabular-nums}
+.dash{display:grid;grid-template-columns:repeat(auto-fill,minmax(440px,1fr));gap:14px}.box{padding:14px 16px}.box h3{margin:0 0 4px}.box>p.dim{font-size:12px;margin-bottom:10px}
+.meter{margin:10px 0}.meter .mh{display:flex;gap:8px;align-items:center}.meter .mh span:first-child{flex:1}.meter .mt{height:8px;background:var(--soft);border-radius:4px;margin-top:4px;overflow:hidden}.meter i{display:block;height:100%;border-radius:4px}
+.viz text{font-size:12px}g.lk{cursor:pointer}g.lk:hover rect{opacity:.8}
 </style>
 <style>
 html,body{height:100%}body{overflow:hidden;background:var(--soft)}
@@ -80,7 +85,7 @@ progress{width:220px;accent-color:var(--acc)}
   <label><input type="checkbox" id="tapu"><span>Tapu tablolarını da dahil et <span class="dim" id="tapun"></span></span></label><button id="bye">Çıkış</button></div>
  <div id="list"><div><input id="lq" type="search" placeholder="Tablo ara" aria-label="Tablo ara"></div><div id="li"></div></div>
  <div id="right"><div id="head"><h1 id="ttl"></h1><span class="q" id="hq" tabindex="0">?</span><span class="sp"></span>
-   <div id="out"><button id="ob" aria-haspopup="true">Çıktı al</button><div id="menu" hidden><div class="seg" id="paper">A4 A3 A2 A1 A0</div><button id="pdf" class="go">PDF indir</button><button id="print">Yazdır</button></div></div></div>
+   <div id="out"><button id="ob" aria-haspopup="true">Çıktı al</button><div id="menu" hidden><div class="seg" id="paper">A4 A3 A2 A1 A0</div><button id="pdf" class="go">PDF indir</button><button id="print">Yazdır</button><button id="svg">SVG indir</button><button id="png">PNG indir</button></div></div></div>
   <main id="main"></main></div>
 </div>
 <div id="tip" role="tooltip" hidden></div><div id="msg" role="status" hidden></div>
@@ -95,14 +100,16 @@ const ST={block:'Engelliyor',delete:'Silinir',update:'Bağı kopar',manual:'Önc
 const TABS={er:['Diyagram','Çizgi rengi, ana kayıt silinince ne olacağını gösterir. Tabloya tıkla, sürükle, tekerlekle yaklaş.','M4 4h6v5H4zM14 15h6v5h-6zM7 9v8h7'],
   imp:['Silme etkisi','Kayıt seç, silinirse neyin etkileneceğini gör. Hiçbir şey silinmez.','M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13M10 11v5M14 11v5'],
   dict:['Sözlük','Tablonun kolonları, tipleri ve bağları.','M5 4h12a2 2 0 012 2v14H7a2 2 0 01-2-2zM9 9h6M9 13h6'],
+  dash:['Pano','Veritabanının durumu grafiklerle. Sayılar istatistik tablolarından gelir, kayıt okunmaz. Çubuğa tıkla, tablonun sözlüğü açılır.','M5 20V11M12 20V5M19 20v-6M3 20h18'],
   risk:['Riskli tablolar','Bir kayıt silinince zincirin nereye uzanabileceği. Yüksek: 3 ve üstü tablo ya da 2 ve üstü adım.','M12 4l9 16H3zM12 10v4M12 17v.1'],
   find:['Arama','Yazdığın değeri tüm tabloların kayıtlarında arar.','M11 4a7 7 0 100 14 7 7 0 000-14zM16 16l4 4'],
   cmp:['Karşılaştır','İki veritabanının yapısını karşılaştırır. Kayıtlara bakmaz.','M4 5h6v14H4zM14 5h6v14h-6z'],
   live:['Canlı durum','5 saniyede bir yenilenir.','M3 12h4l3-7 4 14 3-7h4'],
   rep:['Denetim','Önerilen SQL yalnız metindir, araç çalıştırmaz.','M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM9 12l2 2 4-4']};
-const MENU=[['Tablolar','er','imp','dict'],['Veritabanı','risk','find','cmp'],['Sunucu','live','rep']],LISTED=['er','imp','dict'];
-let tok=sessionStorage.tok||'',S,T,tab='er',sel=0,guess=[],H,busy=0,paper='A4',opened={};
-let er={schema:'',focus:0,hops:1,full:false,g:true,pos:{},vb:null};
+const MENU=[['Tablolar','er','imp','dict'],['Veritabanı','dash','risk','find','cmp'],['Sunucu','live','rep']],LISTED=['er','imp','dict'];
+let tok=sessionStorage.tok||'',S,T,VW={},tab='er',sel=0,guess=[],H,busy=0,paper='A4',opened={};
+let er={schema:'',focus:0,hops:1,full:false,g:true,v:false,pos:{},vb:null};
+const erMem=new Map;// dragged layout per view of the whole schema, this session only
 const newIm=(t=0,pick=[])=>({t,q:'',conds:[],pick,rows:null,keys:new Map,res:null,req:null,label:'',sc:null});let im=newIm();
 const OPS=[['=','eşit'],['<>','eşit değil'],['>','büyük'],['>=','büyük eşit'],['<','küçük'],['<=','küçük eşit'],['has','içerir'],['null','boş'],['notnull','dolu']];
 const keyText=(pk,k)=>pk.length?pk.map((c,i)=>`${c} = ${k[i]}`).join(', '):`satır ${k[1]}`;
@@ -120,7 +127,7 @@ async function api(p,b={},raw){
 // run async click; show error
 const run=f=>async(...a)=>{try{await f(...a)}catch(e){msg(e.message,1)}};
 function save(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),9000)}
-const tn=o=>{const t=T[o];return t?(t.schema==='public'?'':t.schema+'.')+t.name:'#'+o};
+const tn=o=>{const t=T[o]||VW[o];return t?(t.schema==='public'?'':t.schema+'.')+t.name:'#'+o};
 const opts=(a,v)=>a.map(([k,l])=>`<option value="${esc(k)}"${k==v?' selected':''}>${esc(l)}</option>`).join('');
 // tk_ tables = tapu. Hidden from lists by default. Delete math still sees them.
 let tapu=false;const isTk=o=>/^tk_/i.test(T[o]?.name??''),vis=o=>tapu||!isTk(o);
@@ -151,16 +158,16 @@ function login(){
     catch(x){er.textContent=x.message;er.hidden=false}finally{b.disabled=false;b.textContent='Bağlan'}}}
 const links=o=>S.fks.filter(f=>(f.child===o||f.parent===o)&&vis(f.child)&&vis(f.parent)).length;
 async function load(){
-  S=await api('schema');T=Object.fromEntries(S.tables.map(t=>[t.oid,t]));
+  S=await api('schema');T=Object.fromEntries(S.tables.map(t=>[t.oid,t]));VW=Object.fromEntries(S.views.map(v=>[v.oid,v]));erMem.clear();
   S.fks=S.fks.filter(f=>T[f.child]&&T[f.parent]);H=null;cm='';fd={q:'',html:'',hits:[],id:fd.id+1,on:false};im=newIm();findGuess();
-  const big=VT().length>30;sel=big?hub():0;er={...er,hops:big?1:99,pos:{},vb:null};
+  const big=VT().length>30;sel=big?hub():0;er={...er,schema:'',hops:big?1:99,pos:{},vb:null};
   $('#login').hidden=true;$('#login').innerHTML='';$('#app').hidden=false;$('#dbs').innerHTML=opts(S.dbs.map(d=>[d,d]),S.db);info();show(tab)}
 const hub=()=>VT().map(t=>[links(t.oid),t.oid]).sort((a,b)=>b[0]-a[0])[0]?.[1]||0;
 function info(){const n=S.tables.filter(t=>isTk(t.oid)).length;$('#tapu').checked=tapu;$('#tapun').textContent=`(${n})`;$('#info').textContent=`PG ${S.version.split(' ')[0]} · ${S.size} · ${VT().length} tablo`}
 function show(t){tab=t;clearTimeout(liveT);
   $('#nav').innerHTML=MENU.map(([g,...k])=>`<b>${g}</b>`+k.map(x=>`<button data-t="${x}" class="${x===t?'on':''}"${x===t?' aria-current="page"':''} title="${TABS[x][0]}"><svg viewBox="0 0 24 24"><path d="${TABS[x][2]}"/></svg><span>${TABS[x][0]}</span></button>`).join('')).join('');
-  $('#ttl').textContent=TABS[t][0];$('#hq').dataset.tip=TABS[t][1];$('#list').hidden=!LISTED.includes(t);if(LISTED.includes(t))list();
-  ({er:erView,imp:impOpen,dict:dictView,risk:riskView,find:findView,cmp:cmpView,live:liveView,rep:repView})[t]()}
+  $('#ttl').textContent=TABS[t][0];$('#svg').hidden=$('#png').hidden=t!=='er';$('#hq').dataset.tip=TABS[t][1];$('#list').hidden=!LISTED.includes(t);if(LISTED.includes(t))list();
+  ({er:erView,imp:impOpen,dict:dictView,dash:dashView,risk:riskView,find:findView,cmp:cmpView,live:liveView,rep:repView})[t]()}
 function list(){const s=$('#lq').value.trim().toLowerCase(),ts=VT().filter(t=>tn(t.oid).toLowerCase().includes(s));
   $('#li').innerHTML=(tab==='dict'&&!s?`<button data-o="0" class="${sel?'':'on'}"><span>Tüm tablolar</span></button>`:'')+(ts.map(t=>`<button data-o="${t.oid}" class="${t.oid===sel?'on':''}" title="${esc(tn(t.oid))}"><span>${esc(tn(t.oid))}</span><small>${t.rows==null?'':nf(t.rows)}</small></button>`).join('')||'<p class="dim" style="padding:8px">Tablo yok</p>');
   $('#li .on')?.scrollIntoView({block:'nearest'})}
@@ -192,12 +199,15 @@ function erTables(){
   let ids=new Set(VT().filter(t=>!er.schema||t.schema===er.schema).map(t=>t.oid));
   if(er.focus){ids=new Set([er.focus]);for(let i=0;i<er.hops;i++){const now=new Set(ids);
     for(const f of [...S.fks,...(er.g?guess:[])].filter(f=>vis(f.child)&&vis(f.parent))){if(now.has(f.child))ids.add(f.parent);if(now.has(f.parent))ids.add(f.child)}}}
+  // views: those that read from what is shown (a view on a view too)
+  for(let more=er.v;more;){more=false;for(const v of S.views)if(!ids.has(v.oid)&&(er.focus||!er.schema||v.schema===er.schema)&&v.deps.some(d=>ids.has(d))){ids.add(v.oid);more=true}}
   return ids}
 function erModel(){
   const ids=erTables(),fk=S.fks.filter(f=>ids.has(f.child)&&ids.has(f.parent)),gs=er.g?guess.filter(g=>ids.has(g.child)&&ids.has(g.parent)):[];
   const keep=new Set([...S.fks.flatMap(f=>[...f.cc.map(c=>f.child+'|'+c),...f.pc.map(c=>f.parent+'|'+c)]),...guess.map(g=>g.child+'|'+g.col)]);
-  const N={};for(const o of ids){const cols=T[o].cols.filter(c=>er.full||c.pk||keep.has(o+'|'+c.n));N[o]={o,cols,h:HH+cols.length*RH+6,x:0,y:0}}
-  const L=[...fk.map(f=>({c:f.child,p:f.parent,cc:f.cc[0],pc:f.pc[0],act:f.bad?'r':f.act})),...gs.map(g=>({c:g.child,p:g.parent,cc:g.col,pc:g.pcol,act:'?'}))];
+  const N={};for(const o of ids){const v=VW[o],cols=v?(er.full?v.cols:[]):T[o].cols.filter(c=>er.full||c.pk||keep.has(o+'|'+c.n));N[o]={o,v:!!v,cols,h:HH+cols.length*RH+6,x:0,y:0}}
+  const L=[...fk.map(f=>({c:f.child,p:f.parent,cc:f.cc[0],pc:f.pc[0],act:f.bad?'r':f.act,uq:f.uq,opt:f.opt})),...gs.map(g=>({c:g.child,p:g.parent,cc:g.col,pc:g.pcol,act:'?'})),
+    ...[...ids].filter(o=>VW[o]).flatMap(o=>VW[o].deps.filter(d=>ids.has(d)&&d!==o).map(d=>({c:o,p:d,act:'v'})))];
   layout(N,L);for(const o in N)if(er.pos[o])Object.assign(N[o],er.pos[o]);return{N,L}}
 function layout(N,L){
   const nb={},up={};for(const o in N){nb[o]=[];up[o]=[]}
@@ -221,37 +231,57 @@ function layout(N,L){
   let x=0,y=0,rh=0;for(const b of boxes){if(x&&x+b.w>lim){x=0;y+=rh+50;rh=0}for(const o of b.c){N[o].x+=x;N[o].y+=y}x+=b.w+50;rh=Math.max(rh,b.h)}}
 function erSvg(M){
   const {N,L}=M,r=sel&&N[sel]?reach(sel):null;
-  const head=o=>!r?'#2b6390':o==sel?'#1c2733':r.del.has(+o)?'#b3261e':r.blk.has(+o)?'#5b3fa0':r.upd.has(+o)?'#8f5300':'#a9b4bf';
+  const head=o=>N[o].v?VC:!r?'#2b6390':o==sel?'#1c2733':r.del.has(+o)?'#b3261e':r.blk.has(+o)?'#5b3fa0':r.upd.has(+o)?'#8f5300':'#a9b4bf';
   const py=(n,c)=>{const i=n.cols.findIndex(x=>x.n===c);return n.y+(i<0?HH/2:HH+i*RH+RH/2+2)};
   let s='';
   for(const l of L){const a=N[l.c],b=N[l.p],y1=py(a,l.cc),y2=py(b,l.pc);let x1,x2,d1,d2;
     if(a===b||Math.abs(a.x-b.x)<W){x1=a.x+W;x2=b.x+W;d1=d2=50}else if(a.x>b.x){x1=a.x;x2=b.x+W;d1=-45;d2=45}else{x1=a.x+W;x2=b.x;d1=45;d2=-45}
-    const g=l.act==='?',c=g?'#7b8794':COL[l.act],k=Math.sign(d1)*9;
-    s+=`<g stroke="${c}" fill="none" stroke-width="1.6" opacity="${r&&l.p!=sel&&!r.del.has(+l.p)?.25:1}"><path ${g?'stroke-dasharray="5 4"':''} d="M${x1} ${y1}C${x1+d1} ${y1} ${x2+d2} ${y2} ${x2} ${y2}"/><path d="M${x1} ${y1-5}L${x1+k} ${y1}L${x1} ${y1+5}"/><circle cx="${x2}" cy="${y2}" r="3" fill="${c}"/></g>`}
-  for(const o in N){const n=N[o],t=T[o];
-    s+=`<g class="t" data-o="${o}" transform="translate(${n.x} ${n.y})"><title>${esc(tn(o))}${t.comment?' — '+esc(t.comment):''}</title><rect width="${W}" height="${n.h}" rx="4" fill="#fff" stroke="#a9b4bf"/><rect width="${W}" height="${HH}" rx="4" fill="${head(o)}"/><text class="tn" x="8" y="17">${esc(cut(tn(o),24))}</text><text class="tn" x="${W-8}" y="17" text-anchor="end" style="font-weight:400;font-size:11px">${nf(t.rows)}</text>`+
+    const g=l.act==='?',vw=l.act==='v',c=g?'#7b8794':vw?VC:COL[l.act],sa=Math.sign(d1),sb=Math.sign(d2),bar=(x,y)=>`<path d="M${x} ${y-6}V${y+6}"/>`;
+    // child end: crow foot = many rows, bar = one (1:1). Parent end: two bars = parent required, bar and ring = may be empty
+    const ends=vw?`<circle cx="${x2}" cy="${y2}" r="2.5" fill="${c}"/>`:(l.uq?bar(x1+sa*8,y1):`<path d="M${x1} ${y1-6}L${x1+sa*10} ${y1}L${x1} ${y1+6}"/>`)+bar(x2+sb*7,y2)+(g?'':l.opt?`<circle cx="${x2+sb*14}" cy="${y2}" r="3.5" fill="#fff"/>`:bar(x2+sb*12,y2));
+    s+=`<g stroke="${c}" fill="none" stroke-width="1.6" opacity="${r&&l.p!=sel&&!r.del.has(+l.p)?.25:1}"><path ${g?'stroke-dasharray="5 4"':vw?'stroke-dasharray="2 3"':''} d="M${x1} ${y1}C${x1+d1} ${y1} ${x2+d2} ${y2} ${x2} ${y2}"/>${ends}</g>`}
+  for(const o in N){const n=N[o],t=T[o]||VW[o];
+    s+=`<g class="t" data-o="${o}" transform="translate(${n.x} ${n.y})"><title>${esc(tn(o))}${t.comment?' — '+esc(t.comment):''}</title><rect width="${W}" height="${n.h}" rx="4" fill="#fff" stroke="#a9b4bf"/><rect width="${W}" height="${HH}" rx="4" fill="${head(o)}"/><text class="tn" x="8" y="17">${esc(cut(tn(o),24))}</text><text class="tn" x="${W-8}" y="17" text-anchor="end" style="font-weight:400;font-size:11px">${n.v?(t.mat?'mat. görünüm':'görünüm'):nf(t.rows)}</text>`+
     n.cols.map((c,i)=>`<text x="8" y="${HH+i*RH+15}"${c.pk?' style="font-weight:600"':''}>${c.pk?'◆ ':''}${esc(cut(c.n,20))}</text><text class="ty" x="${W-8}" y="${HH+i*RH+15}" text-anchor="end">${esc(cut(c.t.replace('character varying','varchar').replace('timestamp with time zone','timestamptz').replace('timestamp without time zone','timestamp'),13))}${c.nn?'':'?'}</text>`).join('')+'</g>'}
   return s}
 function bounds(N){const v=Object.values(N);if(!v.length)return[0,0,100,100];const x=Math.min(...v.map(n=>n.x))-60,y=Math.min(...v.map(n=>n.y))-20;
   return[x,y,Math.max(...v.map(n=>n.x+W))+60-x,Math.max(...v.map(n=>n.y+n.h))+20-y]}
-const LEG=`<div class="legend"><span><i style="color:#b3261e"></i>Birlikte silinir</span><span><i style="color:#c77700"></i>Bağı kopar</span><span><i style="color:#5b3fa0"></i>Silmeyi engeller</span><span><i style="color:#7b8794;border-top-style:dashed"></i>Tahmini bağ</span></div>`;
+const VC='#2f7d7a',LGL=[['#b3261e','','Birlikte silinir'],['#c77700','','Bağı kopar'],['#5b3fa0','','Silmeyi engeller'],['#7b8794','5 4','Tahmini bağ'],[VC,'2 3','Görünüm okur']];
+const LGE=[['M0 6H26M26 0L16 6L26 12','Çok kayıt'],['M0 6H26M18 0V12','Tek kayıt (1:1)'],['M0 6H26M7 0V12M12 0V12','Ana kayıt zorunlu'],['M0 6H26M7 0V12','Ana kayıt boş olabilir',1]];
+const lgLine=([c,d])=>`<path d="M0 6H26" stroke="${c}"${d?` stroke-dasharray="${d}"`:''}/>`,lgEnd=([p,,o])=>`<path d="${p}" stroke="#18222c"/>${o?'<circle cx="14" cy="6" r="3.5" fill="#fff" stroke="#18222c"/>':''}`;
+const LGI=[...LGL.map(x=>[lgLine(x),x[2]]),...LGE.map(x=>[lgEnd(x),x[1]])],lgSym=g=>`<g fill="none" stroke-width="1.6">${g}</g>`;
+const LEG=`<div class="legend">${LGI.map(([g,t])=>`<span><svg width="26" height="12" aria-hidden="true">${lgSym(g)}</svg>${t}</span>`).join('')}</div>`;
 let M;
 function erView(){
-  if(!sel&&er.hops!==99){sel=hub();list()}er.focus=er.hops===99?0:sel;
-  $('#main').innerHTML=`<div class="bar"><span class="dim">Bağlı tablolar</span><div class="seg" id="eh">${[[1,'1 adım'],[2,'2 adım'],[3,'3 adım'],[99,'Tüm tablolar']].map(([k,l])=>`<button data-h="${k}" class="${k===er.hops?'on':''}">${l}</button>`).join('')}</div><span class="sp"></span>
-  <label><input type="checkbox" id="ec"${er.full?' checked':''}>Tüm kolonlar</label><label><input type="checkbox" id="eg"${er.g?' checked':''}>Tahmini bağlar</label>${q('FK yok ama kolon adı başka tabloyu gösteriyor.')}</div>
-  <div id="erbox" class="card fill"><svg id="er"></svg>${LEG}<div id="zoom"><button data-z=".8" aria-label="Yaklaş">+</button><button data-z="1.25" aria-label="Uzaklaş">−</button><button data-z="0" aria-label="Sığdır" data-tip="Sığdır">⤢</button></div></div><div id="es2" class="card"></div>`;
+  if(!sel&&er.hops!==99){sel=hub();list()}er.focus=er.hops===99?0:sel;const sch=[...new Set(VT().map(t=>t.schema))].sort();
+  $('#main').innerHTML=`<div class="bar">${sch.length>1?`<select id="esc" aria-label="Şema">${opts([['','Tüm şemalar'],...sch.map(x=>[x,x])],er.schema)}</select>`:''}<span class="dim">Bağlı tablolar</span><div class="seg" id="eh">${[[1,'1 adım'],[2,'2 adım'],[3,'3 adım'],[99,'Tüm tablolar']].map(([k,l])=>`<button data-h="${k}" class="${k===er.hops?'on':''}">${l}</button>`).join('')}</div><span class="sp"></span>
+  <label><input type="checkbox" id="ec"${er.full?' checked':''}>Tüm kolonlar</label><label><input type="checkbox" id="eg"${er.g?' checked':''}>Tahmini bağlar</label>${q('FK yok ama kolon adı başka tabloyu gösteriyor.')}${S.views.length?`<label><input type="checkbox" id="ev"${er.v?' checked':''}>Görünümler</label>${q('View ve materialized view: okudukları tablolara noktalı çizgiyle bağlanır.')}`:''}</div>
+  <div id="erbox" class="card fill"><svg id="er"></svg>${LEG}<div id="zoom"><button data-z=".8" aria-label="Yaklaş">+</button><button data-z="1.25" aria-label="Uzaklaş">−</button><button data-z="0" aria-label="Sığdır" data-tip="Sığdır">⤢</button><button data-z="r" aria-label="Düzeni sıfırla" data-tip="Elle taşınan tabloları yerine koy">↺</button></div></div><div id="es2" class="card"></div>`;
   $('#eh').onclick=e=>{if(e.target.dataset.h){er={...er,hops:+e.target.dataset.h,pos:{},vb:null};erView()}};
-  $('#ec').onchange=$('#eg').onchange=()=>{er={...er,full:$('#ec').checked,g:$('#eg').checked,pos:{},vb:null};erView()};
+  $('#ec').onchange=$('#eg').onchange=()=>{er={...er,full:$('#ec').checked,g:$('#eg').checked,v:!!$('#ev')?.checked,pos:{},vb:null};erView()};
+  if($('#ev'))$('#ev').onchange=$('#ec').onchange;
+  if($('#esc'))$('#esc').onchange=e=>{er={...er,schema:e.target.value,hops:99,pos:{},vb:null};erView()};
+  // whole-schema view: keep what was dragged while the app is open
+  const k=erKey();if(k){if(erMem.has(k))er.pos=erMem.get(k);else erMem.set(k,er.pos)}
   M=erModel();draw();
   const v=$('#er');let d;const pt=e=>new DOMPoint(e.clientX,e.clientY).matrixTransform(v.getScreenCTM().inverse());
   const zoom=(k,x,y)=>{const b=er.vb;er.vb=[x-(x-b[0])*k,y-(y-b[1])*k,b[2]*k,b[3]*k];v.setAttribute('viewBox',er.vb.join(' '))};
-  $('#zoom').onclick=e=>{const z=e.target.dataset.z;if(z==='0'){er.vb=null;draw()}else if(z){const b=er.vb;zoom(+z,b[0]+b[2]/2,b[1]+b[3]/2)}};
+  $('#zoom').onclick=e=>{const z=e.target.dataset.z;if(z==='0'){er.vb=null;draw()}else if(z==='r'){er.pos={};if(erKey())erMem.set(erKey(),er.pos);er.vb=null;M=erModel();draw()}else if(z){const b=er.vb;zoom(+z,b[0]+b[2]/2,b[1]+b[3]/2)}};
   v.onpointerdown=e=>{const g=e.target.closest('.t');d={g:g&&M.N[g.dataset.o],p:pt(e),sx:e.clientX,sy:e.clientY,mv:0};v.setPointerCapture(e.pointerId)};
   v.onpointermove=e=>{if(!d)return;if(!d.mv&&Math.hypot(e.clientX-d.sx,e.clientY-d.sy)<4)return;d.mv=1;const p=pt(e),dx=p.x-d.p.x,dy=p.y-d.p.y;
     if(d.g){d.g.x+=dx;d.g.y+=dy;er.pos[d.g.o]={x:d.g.x,y:d.g.y};d.p=p;draw()}else{er.vb[0]-=dx;er.vb[1]-=dy;v.setAttribute('viewBox',er.vb.join(' '))}};
-  v.onpointerup=()=>{const x=d;d=null;if(!x||x.mv)return;if(er.hops===99){sel=x.g&&x.g.o!=sel?+x.g.o:0;list();draw()}else if(x.g&&x.g.o!=sel)pick(x.g.o)};
+  v.onpointerup=()=>{const x=d;d=null;if(!x||x.mv||x.g?.v)return;if(er.hops===99){sel=x.g&&x.g.o!=sel?+x.g.o:0;list();draw()}else if(x.g&&x.g.o!=sel)pick(x.g.o)};
   v.addEventListener('wheel',e=>{e.preventDefault();const p=pt(e);zoom(e.deltaY>0?1.15:1/1.15,p.x,p.y)},{passive:false})}
+const erKey=()=>er.hops===99?[er.schema,er.full,er.g,er.v,tapu].join('|'):'';
+// diagram as a file: SVG as is, PNG drawn from it
+function erFile(){const b=bounds(M.N),w=Math.max(b[2],820),h=b[3]+44;let x=0;
+  const leg=LGI.map(([g,t])=>{const o=`<g transform="translate(${x} 0)">${lgSym(g)}<text x="32" y="10">${t}</text></g>`;x+=t.length*6.6+50;return o}).join('');
+  return`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${b[0]} ${b[1]} ${w} ${h}" width="${Math.ceil(w)}" height="${Math.ceil(h)}"><style>text{font:12px "Segoe UI",Arial,sans-serif;fill:#18222c}.tn{font-weight:600;fill:#fff}.ty{fill:#5a6775;font-size:11px}</style><rect x="${b[0]}" y="${b[1]}" width="${w}" height="${h}" fill="#fff"/>${erSvg(M)}<g transform="translate(${b[0]+20} ${b[1]+b[3]+16})">${leg}</g></svg>`}
+const erName=()=>`${S.db}-diyagram${er.schema?'-'+er.schema:''}${er.focus?'-'+T[er.focus].name:''}`.replace(/[^\w.-]/g,'_');
+function erPng(){const img=new Image();
+  img.onload=()=>{const w=img.width,h=img.height,k=Math.min(2,16000/Math.max(w,h),Math.sqrt(1.2e8/(w*h))),c=document.createElement('canvas');c.width=w*k;c.height=h*k;
+    const x=c.getContext('2d');x.scale(k,k);x.drawImage(img,0,0,w,h);c.toBlob(b=>b?save(b,erName()+'.png'):msg('PNG oluşmadı',1))};
+  img.onerror=()=>msg('PNG oluşmadı',1);img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(erFile())}
 function draw(){
   const v=$('#er');if(!er.vb){const b=bounds(M.N),r=v.getBoundingClientRect(),h=Math.max(r.height-40,50),s=Math.min(r.width/b[2],h/b[3],1.25)||1,w=r.width/s;er.vb=[b[0]+b[2]/2-w/2,b[1]+b[3]/2-h/s/2,w,r.height/s]}
   v.setAttribute('viewBox',er.vb.join(' '));v.innerHTML=erSvg(M);const e=$('#es2');e.hidden=!sel;if(!sel)return;
@@ -305,6 +335,53 @@ function riskView(){
   $('#main').innerHTML=rs.length?`<div id="doc" class="card"><table><thead><tr><th>Tablo</th><th>Risk</th><th>Birlikte silinir</th><th>Bağı kopar</th><th>Engelleyebilir</th></tr></thead><tbody>${rs.map(r=>{const n=r.del.size,l=n>2||r.depth>1?['delete','Yüksek']:n?['update','Orta']:['okb','Düşük'];
   return`<tr class="lk" data-o="${r.t.oid}"><td><b>${esc(tn(r.t.oid))}</b></td><td><span class="tag ${l[0]}">${l[1]}</span></td><td>${names(r.del.keys())}</td><td>${names(r.upd)}</td><td>${names(r.blk)}</td></tr>`}).join('')}</tbody></table></div>`:'<p class="empty">Birbirine bağlı tablo yok</p>';
   $('#main').onclick=e=>{const t=e.target.closest('tr.lk');if(t&&tab==='risk'){sel=+t.dataset.o;er={...er,hops:1,pos:{},vb:null};show('er')}}}
+
+/* ---- dashboard: counters and sizes as charts ---- */
+const SER=['#257de0','#f47230','#00b894'];// categorical, in this order; checked for colour blindness
+const B=n=>{if(n==null)return'?';const u=['B','kB','MB','GB','TB'];let i=0;while(n>=1024&&i<4){n/=1024;i++}return(i?n.toLocaleString('tr-TR',{maximumFractionDigits:n<10?1:0}):n)+' '+u[i]};
+const P=v=>'%'+v.toLocaleString('tr-TR',{maximumFractionDigits:1}),pct=(a,b)=>b?100*a/b:0;
+const keysLeg=k=>k.length>1?`<div class="legend">${k.map((n,i)=>`<span><svg width="12" height="12" aria-hidden="true"><rect width="12" height="12" rx="3" fill="${SER[i]}"/></svg>${n}</span>`).join('')}</div>`:'';
+// horizontal bars, parts stacked; total written at the end (the light colours need the text)
+function hbar(rows,keys,fmt,tot=r=>fmt(r.v.reduce((a,b)=>a+b,0))){
+  if(!rows.length)return'<p class="dim">Veri yok</p>';
+  const W=560,LW=180,RH=24,ends=rows.map(tot),max=Math.max(...rows.map(r=>r.v.reduce((a,b)=>a+b,0)),1e-9),sc=(W-LW-12-Math.max(...ends.map(e=>e.length))*7)/max;let y=0,s='';
+  for(const[j,r]of rows.entries()){let x=LW;
+    s+=`<g${T[r.o]?` class="lk" data-o="${r.o}"`:''}><text x="${LW-8}" y="${y+16}" text-anchor="end">${esc(cut(r.label,28))}</text>`;
+    r.v.forEach((v,i)=>{const w=v*sc;if(w<=0)return;s+=`<rect x="${x}" y="${y+4}" width="${Math.max(w-2,1.5)}" height="${RH-8}" rx="3" fill="${SER[i]}" data-tip="${esc(r.label)} · ${esc(keys[i])}: ${esc(fmt(v))}"/>`;x+=w});
+    s+=`<text x="${x+6}" y="${y+16}" class="ty">${esc(ends[j])}</text></g>`;y+=RH}
+  return`<svg class="viz" viewBox="0 0 ${W} ${y}" width="100%" role="img">${s}</svg>${keysLeg(keys)}`}
+// one gauge with a worded state, never colour alone
+const LV=[['okb','İyi','var(--ok)'],['update','Dikkat','var(--upd)'],['delete','Kötü','var(--del)']];
+const meter=(l,v,txt,lv,tip)=>`<div class="meter"><div class="mh"><span>${l} ${q(tip)}</span><b>${txt}</b><span class="tag ${LV[lv][0]}">${LV[lv][1]}</span></div><div class="mt"><i style="width:${Math.max(1,Math.min(100,v))}%;background:${LV[lv][2]}"></i></div></div>`;
+const hi=(v,a,b)=>v>=a?0:v>=b?1:2,lo=(v,a,b)=>v<a?0:v<b?1:2;
+async function dashView(){
+  $('#main').innerHTML='<div id="doc"><p class="dim">Yükleniyor…</p></div>';const d=$('#doc'),s=S;
+  d.onclick=e=>{const g=e.target.closest('g[data-o]');if(g){sel=+g.dataset.o;show('dict')}};
+  try{const[st,h]=await Promise.all([api('stats'),H||api('health')]);if(S!==s||!d.isConnected)return;H=h;d.innerHTML=dashHtml(st)}catch(e){if(d.isConnected)d.innerHTML=`<p>${esc(e.message)}</p>`}}
+function dashHtml(st){
+  const db=st.db,sum=(a,f)=>a.reduce((x,y)=>x+(f(y)||0),0),ts=st.tables.filter(t=>T[t.oid]?vis(t.oid):tapu||!/^tk_/i.test(t.rel)),top=(a,f,n=12)=>[...a].sort((x,y)=>f(y)-f(x)).filter(x=>f(x)>0).slice(0,n);
+  const io=db.hit+db.read,hit=pct(db.hit,io),con=pct(db.conns,db.maxconn),xid=pct(db.xid,2**31),rb=pct(db.rollback,db.commit+db.rollback),un=pct(st.idx.unused,st.idx.all);
+  const tabs=VT(),cols=tabs.flatMap(t=>t.cols),linked=new Set(S.fks.flatMap(f=>[f.child,f.parent])),noPk=H.no_pk.filter(x=>tapu||!tkText(x.table)).length;
+  const qa=[['Açıklaması olan tablo',pct(tabs.filter(t=>t.comment).length,tabs.length),'COMMENT ON TABLE ile yazılır. Sözlük ve PDF bunu gösterir.'],['Açıklaması olan kolon',pct(cols.filter(c=>c.c).length,cols.length),''],
+    ['Anahtarı olan tablo',pct(tabs.length-noPk,tabs.length),'Anahtarsız tabloda tek kayıt güvenle seçilemez.'],['İndeksi olan FK',pct(S.fks.length-H.fk_noindex.length,S.fks.length),'İndeksi olmayan FK, ana kayıt silinirken tabloyu baştan sona tarar.']];
+  const tile=(l,v)=>`<div class="tile"><span>${l}</span><b>${v}</b></div>`,row=(t,v)=>({o:t.oid,label:t.schema==='public'?t.rel:t.name,v});
+  const sch=Object.entries(ts.reduce((a,t)=>(a[t.schema]=(a[t.schema]||0)+t.data+t.toast+t.index,a),{}));
+  const box=(h,n,b)=>`<section class="box"><h3>${h}</h3><p class="dim">${n}</p>${b}</section>`;
+  return`<div class="tiles">${tile('Veritabanı',B(db.size))}${tile('Tablo',nf(tabs.length))}${tile('Kayıt ~',nf(sum(ts,t=>t.live)))}${tile('Veri',B(sum(ts,t=>t.data+t.toast)))}${tile('İndeks',B(sum(ts,t=>t.index)))}${tile('Görünüm',nf(S.views.length))}${tile('FK bağı',nf(S.fks.length))}</div>
+  <div class="dash">
+  ${box('Sağlık','Sunucu sayaçlarından.',
+    meter('Bellekten okuma',hit,io?P(hit):'–',io<1000?0:hi(hit,99,95),'%99 altıysa RAM ya da indeks az olabilir.')+
+    meter('Bağlantı kullanımı',con,`${nf(db.conns)} / ${nf(db.maxconn)}`,lo(con,70,90),'max_connections dolunca yeni bağlantı reddedilir.')+
+    meter('İşlem numarası yaşı',xid,P(xid),lo(xid,25,50),'%100 olursa sunucu yazmayı durdurur. VACUUM FREEZE düşürür.')+
+    meter('Geri alınan işlem',rb,P(rb),lo(rb,5,20),'Rollback payı. Yüksekse uygulama hata alıyor olabilir.')+
+    meter('Kullanılmayan indeks',un,`${B(st.idx.unused)} / ${B(st.idx.all)}`,lo(un,10,30),'Hiç okunmamış indeksler. Yer kaplar, yazmayı yavaşlatır. Liste: Denetim › Yapı.'))}
+  ${box('Yapı kalitesi','Belgelenmiş ve güvenli yapı payı.',qa.map(([l,v,t])=>meter(l,v,P(v),hi(v,90,50),t)).join('')+`<p class="dim" style="margin-top:10px">${nf(tabs.filter(t=>!linked.has(t.oid)).length)} tablonun hiç FK bağı yok, ${nf(VG().length)} tahmini bağ var.</p>`)}
+  ${box('En büyük tablolar','Disk boyutu. Toast: büyük metin ve ikili alanlar.',hbar(top(ts,t=>t.data+t.toast+t.index).map(t=>row(t,[t.data,t.index,t.toast])),['Veri','İndeks','Toast'],B))}
+  ${box('Okuma şekli','Tam taramada en çok satır okunan tablolar. Tam tarama payı yüksekse indeks eksik olabilir.',hbar(top(ts,t=>t.seqrows,10).map(t=>({...row(t,[pct(t.idx,t.seq+t.idx),pct(t.seq,t.seq+t.idx)]),n:t.seqrows})),['İndeksle','Tam tarama'],P,r=>`${P(r.v[1])} tam · ${nf(r.n)} satır`))}
+  ${box('Ölü kayıt oranı','Silinen ve güncellenen kaydın kalıntısı. VACUUM temizler.',hbar(top(ts.filter(t=>t.dead>0),t=>pct(t.dead,t.live+t.dead),10).map(t=>row(t,[pct(t.dead,t.live+t.dead)])),['Ölü %'],P,r=>P(r.v[0])))}
+  ${box('Yazma yoğunluğu','Eklenen, güncellenen, silinen kayıt sayısı.',hbar(top(ts,t=>t.ins+t.upd+t.del,10).map(t=>row(t,[t.ins,t.upd,t.del])),['Ekleme','Güncelleme','Silme'],nf))}
+  ${sch.length>1?box('Şemalara göre boyut','Veri, indeks ve toast toplamı.',hbar(sch.sort((a,b)=>b[1]-a[1]).map(([k,v])=>({label:k,v:[v]})),['Boyut'],B)):''}
+  </div><p class="dim" style="margin-top:12px">Sayaçlar ${db.reset?esc(db.reset)+' tarihinden':'sunucu açıldığından'} beri. Kayıt sayıları tahminidir (ANALYZE).</p>`}
 
 /* ---- dictionary ---- */
 function dictOne(t){const out=S.fks.filter(f=>f.child===t.oid),inn=S.fks.filter(f=>f.parent===t.oid&&vis(f.child));
@@ -394,6 +471,8 @@ $('#paper').onclick=e=>{if(e.target.dataset.p){paper=e.target.dataset.p;seg()}};
 $('#ob').onclick=()=>$('#menu').hidden=!$('#menu').hidden;
 document.addEventListener('pointerdown',e=>{if(!e.target.closest('#out'))$('#menu').hidden=true});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')$('#menu').hidden=true});
+$('#svg').onclick=()=>{save(new Blob([erFile()],{type:'image/svg+xml'}),erName()+'.svg');$('#menu').hidden=true};
+$('#png').onclick=()=>{erPng();$('#menu').hidden=true};
 $('#print').onclick=run(async()=>{const f=document.createElement('iframe');f.style.cssText='position:fixed;width:0;height:0;border:0';f.srcdoc=report();f.onload=()=>{f.contentWindow.onafterprint=()=>f.remove();f.contentWindow.print()};$('#menu').hidden=true;document.body.append(f)});
 $('#pdf').onclick=run(async()=>{const b=$('#pdf'),html=report(),n=`${S.db}-${TABS[tab][0]}.pdf`;b.disabled=true;b.textContent='Hazırlanıyor…';try{save(await api('pdf',{html},1),n);$('#menu').hidden=true}finally{b.disabled=false;b.textContent='PDF indir'}});
 // tips, copy, remembered open state
