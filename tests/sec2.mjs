@@ -1,0 +1,24 @@
+import fs from 'fs'; import { spawnSync } from 'child_process';
+const A = ['-h', '127.0.0.1', '-p', '55432', '-U', 'demo', '-d', 'demo'];
+const psql = sql => { fs.writeFileSync('x.sql', sql); const r = spawnSync(`${process.env.PGBIN || 'C:/Program Files/PostgreSQL/17/bin'}/psql`, [...A, '-qAt', '-v', 'ON_ERROR_STOP=1', '-f', 'x.sql'], { encoding: 'utf8', env: { ...process.env, PGCLIENTENCODING: 'UTF8' } }); return { ok: r.status === 0, out: r.stdout.trim(), err: r.stderr }; };
+const pwned = () => (fs.readFileSync('pg.log', 'latin1').match(/PWNED/g) || []).length;
+const w = ms => new Promise(r => setTimeout(r, ms));
+const t = (await (await fetch('http://127.0.0.1:9333/json')).json()).find(x => x.type === 'page');
+const s = new WebSocket(t.webSocketDebuggerUrl); await new Promise(r => s.onopen = r);
+let n = 0, bad = 0; const p = {}, errs = [];
+s.onmessage = m => { const d = JSON.parse(m.data); if (d.id) p[d.id](d.result ?? d.error); else if (d.method === 'Runtime.exceptionThrown') errs.push(d.params.exceptionDetails.exception?.description); else if (d.method === 'Log.entryAdded') errs.push(d.params.entry.text.slice(0, 160)); };
+const c = (method, params = {}) => new Promise(r => { p[++n] = r; s.send(JSON.stringify({ id: n, method, params })); });
+const js = async e => { const r = await c('Runtime.evaluate', { expression: `(async()=>{const ww=ms=>new Promise(r=>setTimeout(r,ms));${e}})()`, awaitPromise: true, returnByValue: true }); return r.exceptionDetails ? 'EXC ' + r.exceptionDetails.exception.description : r.result.value; };
+const api = async (a, b = {}) => JSON.parse(await js(`try{return JSON.stringify(await api(${JSON.stringify(a)},${JSON.stringify(b)}))}catch(e){return JSON.stringify({error:e.message})}`));
+const ok = (name, v, more = '') => { if (!v) bad++; console.log(v ? 'OK  ' : 'FAIL', name, more); };
+await c('Runtime.enable'); await c('Log.enable');
+console.log(t.url, await js(`try{tok=(await api('connect',{host:'127.0.0.1',port:55432,user:'okur',password:'',db:'demo',ssl:'prefer'})).token;await load();return $('#info').textContent}catch(e){return e.message}`));
+
+const S = await api('schema'), T = x => S.tables.find(y => y.name === x);
+for (const g of ['canli','perf','bakim','guv','gis','ayar']) for (const r of await api('reports',{group:g})) if (r.error) console.log('  rapor', r.title, '->', r.error);
+console.log('health', Object.keys(await api('health')).length, 'objs', (await api('objs')).length);
+const r = await api('impact',{table:T('customers').oid,keys:[['10']]}); console.log('okur impact', r.verdict ?? r.error);
+const a = Date.now(), k = await api('rows',{table:T('kilitli').oid}); ok('kilitli tablo beklemeden döner', Date.now()-a < 5000 && /kilitli/.test(k.error||''), `${Date.now()-a} ms ${k.error}`);
+const pr = await js(`let hit=0;const ap=document.body.append.bind(document.body);document.body.append=f=>{ap(f);const o=f.onload;f.onload=()=>{f.contentWindow.print=()=>{hit=f.contentDocument.querySelectorAll('svg .t').length+' '+getComputedStyle(f.contentDocument.querySelector('.top')).display};o()}};$('#print').click();await ww(1500);return 'yazdır '+hit`); ok('yazdır sayfası hazırlanır', /^yazdır [1-9]\d* flex$/.test(pr), pr);
+const fl = await js(`sel=S.tables.find(t=>t.name==='orders').oid;im=newIm(sel);show('imp');await fetchRows();$('#ic').click();$('#ic').click();const set=(i,k,v)=>{const x=document.querySelector('[data-c="'+i+'"] [data-k='+k+']');x.value=v;x.dispatchEvent(new Event('input',{bubbles:true}))};set(0,'col','id');set(0,'op','<=');set(0,'val','9');set(1,'col','staff_id');set(1,'op','=');set(1,'val','2');$('#if').requestSubmit();await ww(900);const n=im.rows.rows.length;$('#ia').click();await ww(1200);return n+' satır; '+$('#doc h2').innerText+' | '+$('#doc .dim').innerText`); ok('filtre ile seçim', String(fl).startsWith('3 satır'), fl);
+console.log(bad ? `\n${bad} HATA` : '\nHEPSİ GEÇTİ'); process.exit(bad ? 1 : 0);

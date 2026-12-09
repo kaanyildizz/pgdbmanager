@@ -1,0 +1,257 @@
+// release: no console window
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+//! No network port is opened. The window talks to this code inside the process.
+//! No SQL text ever comes from the page: only table ids, column names (checked) and bound values.
+mod impact;
+mod tools;
+mod window;
+
+use axum::{
+    extract::{DefaultBodyLimit, State},
+    http::{header, HeaderMap, StatusCode},
+    response::{IntoResponse, Response},
+    routing::{get, post},
+    Json, Router,
+};
+use impact::{rels, Impact, Pick};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+use tokio_postgres::{config::SslMode, Client, Config, IsolationLevel, Transaction};
+
+pub struct E(String);
+pub type R<T> = Result<T, E>;
+impl From<String> for E {
+    fn from(s: String) -> Self {
+        E(s)
+    }
+}
+impl From<tokio_postgres::Error> for E {
+    fn from(e: tokio_postgres::Error) -> Self {
+        if let Some(d) = e.as_db_error() {
+            return E([Some(d.message()), d.detail(), d.hint()].into_iter().flatten().collect::<Vec<_>>().join(" — "));
+        }
+        let src = std::error::Error::source(&e).map(|s| format!(": {s}")).unwrap_or_default();
+        E(format!("{e}{src}"))
+    }
+}
+impl From<&str> for E {
+    fn from(s: &str) -> Self {
+        E(s.into())
+    }
+}
+impl IntoResponse for E {
+    fn into_response(self) -> Response {
+        (StatusCode::BAD_REQUEST, Json(json!({"error": self.0}))).into_response()
+    }
+}
+
+/// Quote SQL name.
+pub fn qi(s: &str) -> String {
+    format!("\"{}\"", s.replace('"', "\"\""))
+}
+/// Quote SQL text.
+pub fn lit(s: &str) -> String {
+    format!("{}'{}'", if s.contains('\\') { " E" } else { "" }, s.replace('\\', "\\\\").replace('\'', "''"))
+}
+
+#[derive(Clone, Deserialize)]
+struct Conn {
+    host: String,
+    port: u16,
+    user: String,
+    password: String,
+    db: String,
+    ssl: String,
+}
+
+/// Token -> login. Lives in memory only, never on disk.
+type App = Arc<Mutex<HashMap<String, Conn>>>;
+
+pub fn token() -> R<String> {
+    let mut b = [0u8; 16];
+    getrandom::fill(&mut b).map_err(|e| e.to_string())?;
+    Ok(b.iter().map(|x| format!("{x:02x}")).collect())
+}
+
+async fn open(c: &Conn) -> R<Client> {
+    let mut cfg = Config::new();
+    cfg.host(&c.host).port(c.port).user(&c.user).password(&c.password).dbname(&c.db);
+    cfg.application_name("pgdbmanager").connect_timeout(Duration::from_secs(10));
+    cfg.ssl_mode(match c.ssl.as_str() {
+        "disable" => SslMode::Disable,
+        "prefer" => SslMode::Prefer,
+        _ => SslMode::Require,
+    });
+    let lax = c.ssl != "verify";
+    let tls = native_tls::TlsConnector::builder().danger_accept_invalid_certs(lax).danger_accept_invalid_hostnames(lax).build().map_err(|e| e.to_string())?;
+    let (cl, conn) = cfg.connect(postgres_native_tls::MakeTlsConnector::new(tls)).await?;
+    tokio::spawn(conn);
+    Ok(cl)
+}
+
+/// Every query runs in here: one snapshot, READ ONLY, kind to a busy server.
+async fn ro(c: &mut Client) -> R<Transaction<'_>> {
+    let tx = c.build_transaction().isolation_level(IsolationLevel::RepeatableRead).read_only(true).start().await?;
+    // search_path: no function or operator planted by another user can be picked up.
+    // row_security off: hidden rows give an error, not a wrong "all clear".
+    // lock_timeout: never queue long behind a lock, so we never hold up others.
+    tx.batch_execute(
+        "SET LOCAL search_path = pg_catalog, pg_temp; SET LOCAL row_security = off;
+         SET LOCAL statement_timeout = '30s'; SET LOCAL lock_timeout = '2s'; SET LOCAL idle_in_transaction_session_timeout = '60s';
+         SET LOCAL max_parallel_workers_per_gather = 0; SET LOCAL datestyle = 'ISO, YMD'; SET LOCAL intervalstyle = 'postgres';
+         SET LOCAL bytea_output = 'hex'; SET LOCAL extra_float_digits = 1; SET LOCAL standard_conforming_strings = on",
+    )
+    .await?;
+    Ok(tx)
+}
+
+fn who(app: &App, h: &HeaderMap) -> R<(String, Conn)> {
+    let t = h.get("x-token").and_then(|v| v.to_str().ok()).unwrap_or("");
+    let c = app.lock().unwrap().get(t).cloned();
+    c.map(|c| (t.to_string(), c)).ok_or_else(|| E("Oturum yok. Tekrar bağlan.".into()))
+}
+
+async fn json_sql(c: &Conn, sql: &str) -> R<Response> {
+    let mut cl = open(c).await?;
+    let s: String = ro(&mut cl).await?.query_one(sql, &[]).await?.get(0);
+    Ok(([(header::CONTENT_TYPE, "application/json")], s).into_response())
+}
+
+async fn connect(State(app): State<App>, Json(c): Json<Conn>) -> R<Json<Value>> {
+    open(&c).await?;
+    let t = token()?;
+    let mut m = app.lock().unwrap();
+    m.clear(); // one window, one login
+    m.insert(t.clone(), c);
+    Ok(Json(json!({"token": t})))
+}
+
+#[derive(Deserialize)]
+struct Db {
+    db: String,
+}
+async fn switch(State(app): State<App>, h: HeaderMap, Json(q): Json<Db>) -> R<Json<Value>> {
+    let (t, mut c) = who(&app, &h)?;
+    c.db = q.db;
+    open(&c).await?;
+    app.lock().unwrap().insert(t, c);
+    Ok(Json(json!({})))
+}
+async fn logout(State(app): State<App>, h: HeaderMap, Json(_): Json<Value>) -> R<Json<Value>> {
+    let (t, _) = who(&app, &h)?;
+    app.lock().unwrap().remove(&t);
+    Ok(Json(json!({})))
+}
+async fn schema(State(app): State<App>, h: HeaderMap, Json(_): Json<Value>) -> R<Response> {
+    json_sql(&who(&app, &h)?.1, include_str!("schema.sql")).await
+}
+async fn health(State(app): State<App>, h: HeaderMap, Json(_): Json<Value>) -> R<Response> {
+    json_sql(&who(&app, &h)?.1, include_str!("health.sql")).await
+}
+
+async fn rows(State(app): State<App>, h: HeaderMap, Json(p): Json<Pick>) -> R<Json<Value>> {
+    let mut cl = open(&who(&app, &h)?.1).await?;
+    let tx = ro(&mut cl).await?;
+    let rels = rels(&tx).await?;
+    let r = rels.get(&p.table).ok_or("Tablo bulunamadı")?;
+    let (cond, args) = r.filter(&p)?;
+    let ord: Vec<_> = r.pk.iter().map(|k| format!("c.{}", qi(k))).collect();
+    let ord = if ord.is_empty() { String::new() } else { format!("ORDER BY {}", ord.join(",")) };
+    let q = format!("SELECT {}, {} FROM {} c WHERE {cond} {ord} LIMIT 100", r.key_cells(), r.cells(), r.name);
+    let found = tx.query(&q, &impact::refs(&args)).await?;
+    let out: Vec<Value> = found.iter().map(|x| json!({"key": x.get::<_, Vec<String>>(0), "v": x.get::<_, Vec<Option<String>>>(1)})).collect();
+    Ok(Json(json!({"cols": r.cols, "pk": r.pk, "rows": out})))
+}
+async fn impact_h(State(app): State<App>, h: HeaderMap, Json(p): Json<Pick>) -> R<Json<Value>> {
+    let mut cl = open(&who(&app, &h)?.1).await?;
+    let tx = ro(&mut cl).await?;
+    Ok(Json(Impact::run(&tx, &p).await?.report(&tx).await?))
+}
+async fn script(State(app): State<App>, h: HeaderMap, Json(p): Json<Pick>) -> R<Json<Value>> {
+    let mut cl = open(&who(&app, &h)?.1).await?;
+    let tx = ro(&mut cl).await?;
+    Ok(Json(Impact::run(&tx, &p).await?.scripts(&tx).await?))
+}
+
+#[derive(Deserialize)]
+struct Doc {
+    html: String,
+}
+/// HTML to PDF, all in memory.
+async fn pdf(State(app): State<App>, h: HeaderMap, Json(d): Json<Doc>) -> R<Response> {
+    who(&app, &h)?;
+    let r = tokio::time::timeout(Duration::from_secs(90), window::pdf(d.html)).await.map_err(|_| "PDF süresi doldu")?;
+    Ok(([(header::CONTENT_TYPE, "application/pdf")], r?).into_response())
+}
+
+/// Only our own script (nonce) may run. Nothing may load from or be sent to the net.
+async fn index() -> R<Response> {
+    let n = token()?;
+    let csp = format!(
+        "default-src 'none'; script-src 'nonce-{n}'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+    );
+    let html = include_str!("index.html").replacen("<script>", &format!("<script nonce=\"{n}\">"), 1);
+    let head =
+        [(header::CONTENT_TYPE, "text/html; charset=utf-8".to_string()), (header::CACHE_CONTROL, "no-store".into()), (header::CONTENT_SECURITY_POLICY, csp)];
+    Ok((head, html).into_response())
+}
+
+fn router() -> Router {
+    Router::new()
+        .route("/", get(index))
+        .route("/api/connect", post(connect))
+        .route("/api/switch", post(switch))
+        .route("/api/logout", post(logout))
+        .route("/api/schema", post(schema))
+        .route("/api/health", post(health))
+        .route("/api/rows", post(rows))
+        .route("/api/impact", post(impact_h))
+        .route("/api/script", post(script))
+        .route("/api/orphans", post(tools::orphans))
+        .route("/api/pdf", post(pdf))
+        .route("/api/reports", post(tools::reports))
+        .route("/api/geo", post(tools::geo))
+        .route("/api/objs", post(tools::objs))
+        .layer(DefaultBodyLimit::max(128 << 20))
+        .with_state(App::default())
+}
+
+/// No console, so show errors in a box.
+fn fail(text: &str) {
+    eprintln!("{text}");
+    #[cfg(windows)]
+    {
+        #[link(name = "user32")]
+        extern "system" {
+            fn MessageBoxW(h: *mut std::ffi::c_void, text: *const u16, title: *const u16, kind: u32) -> i32;
+        }
+        let w = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+        let (t, c) = (w(text), w("pgdbmanager"));
+        // new thread: a closed event loop leaves WM_QUIT here, and that shuts the box at once
+        let box_ = std::thread::spawn(move || {
+            // SAFETY: both strings end with 0 and live until the call returns
+            unsafe { MessageBoxW(std::ptr::null_mut(), t.as_ptr(), c.as_ptr(), 0x10) }
+        });
+        let _ = box_.join();
+    }
+    std::process::exit(1);
+}
+
+fn main() {
+    // These could point an admin process at a foreign browser or open a debug port.
+    if !cfg!(debug_assertions) {
+        let bad: Vec<_> = std::env::vars_os().map(|v| v.0).filter(|k| k.to_string_lossy().to_uppercase().starts_with("WEBVIEW2_")).collect();
+        for k in bad {
+            std::env::remove_var(k);
+        }
+    }
+    let rt = tokio::runtime::Runtime::new().expect("tokio");
+    if let Err(e) = window::run(router(), rt.handle().clone()) {
+        fail(&format!("Pencere açılamadı. Microsoft Edge WebView2 Runtime kurulu mu?\n\n{e}"));
+    }
+}

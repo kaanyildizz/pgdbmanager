@@ -1,0 +1,40 @@
+-- lk: tables under a heavy lock (ALTER, VACUUM FULL). Size and expression functions would wait there, so skip them.
+WITH lk AS (SELECT ARRAY(
+  SELECT l.relation FROM pg_locks l WHERE l.mode = 'AccessExclusiveLock' AND l.relation IS NOT NULL
+  UNION SELECT i.indrelid FROM pg_locks l JOIN pg_index i ON i.indexrelid = l.relation WHERE l.mode = 'AccessExclusiveLock') AS ids)
+SELECT json_build_object(
+ 'db', current_database(),
+ 'version', current_setting('server_version'),
+ 'size', pg_size_pretty(pg_database_size(current_database())),
+ 'dbs', (SELECT json_agg(datname ORDER BY datname) FROM pg_database WHERE datallowconn AND NOT datistemplate),
+ 'tables', (SELECT coalesce(json_agg(t ORDER BY t.schema, t.name), '[]') FROM (
+   SELECT c.oid::int8 AS oid, n.nspname AS schema, c.relname AS name, obj_description(c.oid, 'pg_class') AS comment,
+     s.rows, pg_size_pretty(s.bytes) AS size,
+     (SELECT coalesce(json_agg(json_build_object(
+         'n', a.attname, 't', format_type(a.atttypid, a.atttypmod), 'nn', a.attnotnull,
+         'd', CASE WHEN c.oid = ANY ((SELECT ids FROM lk)::oid[]) THEN NULL ELSE pg_get_expr(d.adbin, d.adrelid) END, 'c', col_description(c.oid, a.attnum),
+         'pk', EXISTS (SELECT 1 FROM pg_index i WHERE i.indrelid = c.oid AND i.indisprimary AND a.attnum = ANY (i.indkey::int2[]))
+       ) ORDER BY a.attnum), '[]')
+      FROM pg_attribute a LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+      WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped) AS cols
+   FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+   CROSS JOIN LATERAL (
+     -- partitioned table: add up its parts
+     WITH RECURSIVE x AS (
+       SELECT c.oid AS id UNION ALL
+       SELECT i.inhrelid FROM pg_inherits i JOIN x ON i.inhparent = x.id WHERE c.relkind = 'p')
+     SELECT sum(CASE WHEN x.id = ANY ((SELECT ids FROM lk)::oid[]) THEN NULL ELSE pg_total_relation_size(x.id) END)::int8 AS bytes,
+            (sum(k.reltuples) FILTER (WHERE k.relkind <> 'p' AND k.reltuples >= 0))::int8 AS rows
+     FROM x JOIN pg_class k ON k.oid = x.id) s
+   WHERE c.relkind IN ('r', 'p') AND NOT c.relispartition
+     AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema') t),
+ 'fks', (SELECT coalesce(json_agg(f ORDER BY f.name), '[]') FROM (
+   SELECT k.conname AS name, k.conrelid::int8 AS child, k.confrelid::int8 AS parent, k.confdeltype AS act,
+     -- SET NULL on a NOT NULL column: the delete fails, so it blocks
+     k.confdeltype = 'n' AND EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = k.conrelid AND a.attnum = ANY (k.conkey) AND a.attnotnull
+       AND (coalesce(jsonb_typeof(to_jsonb(k)->'confdelsetcols'), 'null') <> 'array' OR to_jsonb(k)->'confdelsetcols' @> to_jsonb(a.attnum))) AS bad,
+     ARRAY(SELECT a.attname FROM unnest(k.conkey) WITH ORDINALITY u(n, o) JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = u.n ORDER BY o) AS cc,
+     ARRAY(SELECT a.attname FROM unnest(k.confkey) WITH ORDINALITY u(n, o) JOIN pg_attribute a ON a.attrelid = k.confrelid AND a.attnum = u.n ORDER BY o) AS pc
+   FROM pg_constraint k
+   WHERE k.contype = 'f' AND coalesce(to_jsonb(k)->>'conparentid', '0') = '0') f)
+)::text

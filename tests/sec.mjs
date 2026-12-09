@@ -1,0 +1,58 @@
+import fs from 'fs'; import { spawnSync } from 'child_process';
+const A = ['-h', '127.0.0.1', '-p', '55432', '-U', 'demo', '-d', 'demo'];
+const psql = sql => { fs.writeFileSync('x.sql', sql); const r = spawnSync(`${process.env.PGBIN || 'C:/Program Files/PostgreSQL/17/bin'}/psql`, [...A, '-qAt', '-v', 'ON_ERROR_STOP=1', '-f', 'x.sql'], { encoding: 'utf8', env: { ...process.env, PGCLIENTENCODING: 'UTF8' } }); return { ok: r.status === 0, out: r.stdout.trim(), err: r.stderr }; };
+const pwned = () => (fs.readFileSync('pg.log', 'latin1').match(/PWNED/g) || []).length;
+const w = ms => new Promise(r => setTimeout(r, ms));
+const t = (await (await fetch('http://127.0.0.1:9333/json')).json()).find(x => x.type === 'page');
+const s = new WebSocket(t.webSocketDebuggerUrl); await new Promise(r => s.onopen = r);
+let n = 0, bad = 0; const p = {}, errs = [];
+s.onmessage = m => { const d = JSON.parse(m.data); if (d.id) p[d.id](d.result ?? d.error); else if (d.method === 'Runtime.exceptionThrown') errs.push(d.params.exceptionDetails.exception?.description); else if (d.method === 'Log.entryAdded') errs.push(d.params.entry.text.slice(0, 160)); };
+const c = (method, params = {}) => new Promise(r => { p[++n] = r; s.send(JSON.stringify({ id: n, method, params })); });
+const js = async e => { const r = await c('Runtime.evaluate', { expression: `(async()=>{const ww=ms=>new Promise(r=>setTimeout(r,ms));${e}})()`, awaitPromise: true, returnByValue: true }); return r.exceptionDetails ? 'EXC ' + r.exceptionDetails.exception.description : r.result.value; };
+const api = async (a, b = {}) => JSON.parse(await js(`try{return JSON.stringify(await api(${JSON.stringify(a)},${JSON.stringify(b)}))}catch(e){return JSON.stringify({error:e.message})}`));
+const ok = (name, v, more = '') => { if (!v) bad++; console.log(v ? 'OK  ' : 'FAIL', name, more); };
+await c('Runtime.enable'); await c('Log.enable');
+console.log(t.url, await js(`try{tok=(await api('connect',{host:'127.0.0.1',port:55432,user:'demo',password:'',db:'demo',ssl:'prefer'})).token;await load();return $('#info').textContent}catch(e){return e.message}`));
+const S = await api('schema'), T = x => S.tables.find(y => y.name === x || y.name.startsWith(x));
+const logs = () => psql('select count(*) from logs').out;
+// traps are live for a normal session
+const c0 = pwned(); psql("select lower(v), left(v,3) from tuzak; select id::text from tuzak; select * from pg_stat_statements"); const c1 = pwned();
+ok('kontrol: tuzaklar normal oturumda çalışıyor', c1 > c0, `${c1 - c0} kez`);
+// 1 injection into each input
+const P = ["' OR 1=1 --", "1; DROP TABLE logs; --", "'); DELETE FROM logs; --", '"; DROP TABLE logs; --', "\\'; DROP TABLE logs; --", "$1", "1) OR (1=1", "{a},{b}", "\u0000x", "%s%I%L"], L = T('logs').oid, C = T('customers').oid, before = logs();
+let leak = 0, calls = 0;
+for (const x of P) for (const [a, b] of [['rows', { table: L, search: x }], ['rows', { table: C, conds: [{ col: 'name', op: '=', val: x }] }], ['rows', { table: C, conds: [{ col: 'id', op: '=', val: x }] }], ['rows', { table: C, conds: [{ col: x, op: '=', val: '1' }] }], ['rows', { table: C, conds: [{ col: 'id', op: x, val: '1' }] }], ['rows', { table: C, conds: [{ col: 'name', op: 'has', val: x }] }], ['rows', { table: C, keys: [[x]] }], ['rows', { table: L, keys: [[x, x]] }], ['impact', { table: C, keys: [[x]] }], ['impact', { table: C, conds: [{ col: x, op: x, val: x }] }], ['script', { table: C, keys: [[x]] }], ['orphans', { child: L, col: x, parent: C, pcol: x }], ['geo', { table: T('mahalle').oid, col: x }], ['reports', { group: x }], ['switch', { db: x }], ['objs', { db: x }]]) { calls++; const r = await api(a, b); if (r.rows?.length || r.selected || r.delete || r.total) { leak++; console.log('LEAK', a, JSON.stringify(b), JSON.stringify(r).slice(0, 120)); } }
+ok(`injection: ${calls} deneme, veri sızmadı`, leak === 0); ok('logs tablosu duruyor', logs() === before && before === '3', before);
+ok('eski /api/sql yok', /404|error/.test(JSON.stringify(await api('sql', { sql: 'select 1', limit: 1 }))));
+ok('eski filter alanı etkisiz', !!(await api('impact', { table: L, filter: '1=1' })).error);
+ok('boş seçim reddedilir', !!(await api('impact', { table: C })).error);
+ok('tokensız istek reddedilir', (await js(`const r=await fetch('/api/schema',{method:'POST',headers:{'content-type':'application/json','x-token':'x'},body:'{}'});return r.status`)) === 400);
+// 2 planted functions, casts, views
+const b0 = pwned(), all = {};
+for (const x of S.tables) { for (const b of [{ search: 'a' }, {}]) { const r = await api('rows', { table: x.oid, ...b }); if (r.error) console.log('  rows', x.name.slice(0, 20), r.error); if (!b.search) all[x.oid] = r; } const k = all[x.oid].rows?.[0]?.key; if (k) { const back = await api('rows', { table: x.oid, keys: [k] }); ok('anahtar tek kaydı bulur: ' + JSON.stringify(x.name).slice(0, 24), back.rows?.length === 1, back.error || ''); for (const a of ['impact', 'script']) { const r = await api(a, { table: x.oid, keys: [k] }); if (r.error) console.log('  ' + a, x.name, r.error); } } }
+for (const v of ['=', '<>', 'has']) await api('rows', { table: T('tuzak').oid, conds: [{ col: 'id', op: v, val: 'a' }, { col: 'd', op: '=', val: '1' }, { col: 'v', op: v, val: 'elma' }] });
+for (const g of ['canli', 'perf', 'bakim', 'guv', 'gis', 'ayar']) for (const r of await api('reports', { group: g })) if (r.error) console.log('  rapor', r.title, '->', r.error);
+await api('health'); await api('objs');
+ok('tuzak kod hiç çalışmadı', pwned() === b0, `${pwned() - b0} kez`);
+console.log('geo', JSON.stringify(await api('geo', { table: T('mahalle').oid, col: 'geom' })));
+// 3 page: poisoned names and values
+await js(`$('#tapu').click();for(const t of Object.keys(TABS)){show(t);await ww(700)}for(const g in RG){rg=g;show('rep');await ww(500)}sel=S.tables.find(t=>t.name.startsWith('x"')).oid;im=newIm(sel);show('imp');await fetchRows();$('#grid tr[data-i]').click();$('#ig').click();await ww(800);show('find');$('#fq').value='script';$('#ff button').click();for(let i=0;i<120&&fd.on;i++)await ww(250)`);
+const hit=await js(`return $('#doc').innerText`);ok('zehirli kayıt ekranda yazı olarak duruyor',hit.includes('<script>window.PWN=1</script>'),JSON.stringify(hit.slice(-90)));
+const x = await js(`const b=await api('pdf',{html:report()},1);return {pwn:window.PWN,img:document.querySelectorAll('#main img').length,pdf:b.size}`);
+ok('XSS çalışmadı', x.pwn === undefined && x.img === 0, JSON.stringify(x));
+ok('CSP sonradan eklenen kodu durdurur', (await js(`document.body.insertAdjacentHTML('beforeend','<img src=x onerror="window.PWN2=1">');const q=document.createElement('script');q.textContent='window.PWN2=1';document.body.append(q);await ww(500);return window.PWN2===undefined`)) === true);
+ok('dış ağa istek çıkamaz', (await js(`try{await fetch('https://example.com');return false}catch{return true}`)) === true);
+ok('başka sayfaya gidemez', (await js(`location.href='https://example.com/';await ww(1500);return location.host`)) === 'app.localhost');
+// 4 real delete against forecast, then undo
+const names = psql(`select format('%I.%I',n.nspname,relname) from pg_class c join pg_namespace n on n.oid=relnamespace where relkind in('r','p') and not relispartition and nspname !~ '^pg_|^info' and relname !~ '^(spatial_ref|sil)'`).out.split(/\r?\n/);
+const snap = () => psql(names.map(q => `select '${q.replace(/'/g, "''")}', t::text from ${q} t order by 2;`).join('\n')).out, cnt = () => +psql('select ' + names.map(q => `(select count(*) from ${q})`).join('+')).out;
+const q = x => `"${x.schema}"."${x.name.replace(/"/g, '""')}"`, e = (col, val, op = '=') => ({ conds: [{ col, op, val }] });
+psql('alter domain dm drop constraint c; drop cast (kotu as text); drop cast (text as kotu);drop operator public.=(varchar,varchar)');
+for (const [nm, f, b] of [['customers', 'id=10', { keys: [['10']] }], ['customers', 'id=1', { keys: [['1']] }], ['customers', 'id in (1,2,3,4)', e('id', '4', '<=')], ['customers', 'id=3', e('id', '3')], ['staff', 'id=1', e('id', '1')], ['products', 'id=1', e('id', '1')], ['orders', 'id=5', e('id', '5')], ['Müşteri Notu', 'true', e('Not ID', '', 'notnull')], ['logs', 'true', e('customer_id', '', 'notnull')], ['events', 'id<40', e('id', '40', '<')], ['grp', "b='x''y'", { keys: [['1', "x'y"]] }], ['ch', 'true', e('k', '', 'notnull')], ['comp', 'true', e('id', '', 'notnull')], ['tuzak', "id='a'", { keys: [['a']] }], ['x"', 'true', e('id', '1')]]) {
+  const x = T(nm), r = await api('impact', { table: x.oid, ...b }), z = await api('script', { table: x.oid, ...b }); if (r.error || z.error) { ok(nm + ' ' + f, false, r.error || z.error); continue; }
+  const a = snap(), c = cnt(), d = psql(`delete from ${q(x)} where ${f}`), v = d.ok === (r.verdict === 'ok'); let de = ''; if (!d.ok) { const k = psql(z.delete.replace('\nROLLBACK;', '\nCOMMIT;')); if (!k.ok) de = k.err; }
+  const lost = c - cnt(), want = r.selected + r.deleted + r.manual, u = psql(z.undo), same = a === snap();
+  ok(`silme ${nm} ${f}`, v && lost === want && u.ok && same && !de, `${r.verdict}, giden ${lost}, tahmin ${want}, değişen ${r.updated}, geri alma ${same ? 'tam' : 'BOZUK'} ${de}${u.err}`);
+}
+const z = await api('script', { table: T('sil').oid, keys: [['1']] }); psql(z.delete); psql(z.undo); ok('zehirli tablo adı betikten kaçamadı', logs() === '3');
+console.log('sayfa hataları', [...new Set(errs)]); console.log(bad ? `\n${bad} HATA` : '\nHEPSİ GEÇTİ'); process.exit(bad ? 1 : 0);

@@ -1,0 +1,91 @@
+# pgdbmanager
+
+PostgreSQL için Windows masaüstü aracı. Veritabanını **yalnız okur**.
+
+pgAdmin'de olmayan işlere odaklanır:
+
+- **Diyagram**: tüm şemanın ER diyagramı. Çizgi rengi, ana kayıt silinince ne olacağını gösterir (birlikte silinir, bağı kopar, silmeyi engeller).
+- **Silme etkisi**: kayıt seç, silinirse hangi tabloda hangi kaydın etkileneceğini gör. Silme ve geri alma SQL'i metin olarak iner, araç kendisi silmez.
+- **Riskli tablolar**, **sözlük**, **tüm tablolarda arama**, **yapı karşılaştırma**.
+- **Canlı durum** ve **denetim**: kilitler, açık işlemler, indeks, bakım, güvenlik/KVKK, PostGIS, ayar önerisi.
+- Her ekran **yazdırılır** ya da **PDF** iner (A4–A0).
+- `tk_` ile başlayan tapu tabloları baştan gizlidir, tek kutuyla açılır.
+
+Ekranların kullanıcı anlatımı: [docs/KULLANIM.md](docs/KULLANIM.md). Exe ile birlikte `OKU.txt` adıyla dağıtılır.
+
+## Gerekenler
+
+| Ne | Neden |
+|---|---|
+| Windows 10/11, x64 | Pencere WebView2 ile açılır (Windows 11'de hazır) |
+| Rust stable, MSVC araç zinciri | Derleme (`rustup default stable-x86_64-pc-windows-msvc`) |
+| Visual Studio Build Tools (C++) | MSVC bağlayıcısı |
+| Node.js 18+ | Yalnız testler |
+| PostgreSQL 17 + PostGIS | Yalnız testler (geçici küme kurulur) |
+
+## Derle, çalıştır
+
+```powershell
+cargo run                    # geliştirme sürümü, yönetici izni istemez
+cargo build --release        # dağıtım exe'si: target\release\pgdbmanager.exe, yönetici izni ister
+```
+
+Dağıtım paketi: `target\release\pgdbmanager.exe` + `docs\KULLANIM.md` (adı `OKU.txt`).
+
+## Test
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tests\run.ps1           # güvenlik + silme testleri
+powershell -ExecutionPolicy Bypass -File tests\run.ps1 -Ekran    # ek olarak her ekranın görüntüsü (tests\.calisma)
+```
+
+`run.ps1` 55432 portunda geçici bir PostgreSQL kümesi kurar, `tests\*.sql` ile doldurur, uygulamanın geliştirme sürümünü açar ve sayfayı DevTools (9333) üstünden sürer. İş bitince kümeyi siler. Gerçek bir veritabanına bağlanmaz. PostgreSQL başka yerdeyse: `-PgBin "D:\pg\bin"`.
+
+| Dosya | Ne yapar |
+|---|---|
+| `tests/demo.sql`, `tk.sql`, `big.sql` | Örnek şema: zincirleme silme, tapu tabloları, 250 tablo |
+| `tests/evil.sql` | Tuzaklar: zehirli tablo/kolon adları, kötü cast, operatör, fonksiyon |
+| `tests/sec.mjs` | SQL injection, XSS, CSP, ağ kilidi; gerçek silme ile tahmini karşılaştırır, geri alma betiğini dener |
+| `tests/sec2.mjs` | Salt okur rol, kilitli tablo, yazdırma, filtre |
+| `tests/shot.mjs` | Ekran görüntüleri ve örnek PDF'ler |
+
+Her PR'dan önce `tests\run.ps1` geçmeli. GitHub Actions her push'ta biçim, clippy ve derlemeye bakar (arayüz testi orada koşmaz).
+
+## Yapı
+
+```
+src/main.rs       HTTP uçları (axum), bağlantı, oturum, sayfa + CSP
+src/window.rs     Pencere (tao + wry/WebView2), PDF basımı
+src/impact.rs     Silme etkisi: FK zinciri, karar, silme/geri alma betiği
+src/tools.rs      Raporlar, yetim kayıt, geometri denetimi, yapı listesi
+src/*.sql         Katalog sorguları; reports.sql başlığı: -- @grup|başlık|not[|i]
+src/index.html    Tüm arayüz: tek dosya, tek <script>
+build.rs          Manifest (release = yönetici) ve ikon
+```
+
+Sayfa ve API ağ portu açmadan, uygulama içi `app.localhost` protokolüyle çalışır.
+
+## Değişmez kurallar
+
+Bu kurallar güvenlik için. Bozan değişiklik birleşmez.
+
+1. **Salt okur.** Araç veritabanına yazmaz. Her sorgu `READ ONLY` işlemde, sabit `search_path` ile çalışır. Değiştiren iş yalnız SQL metni olarak kullanıcıya verilir.
+2. **Elle SQL girişi yok.** Ekrandan yalnız tablo OID'si, kolon adı ve değer gelir. Değerler parametre olarak bağlanır, adlar `quote_ident` ile yazılır.
+3. **CSP.** `index.html` içinde tek `<script>` olur (nonce ona konur). Satır içi olay (`onclick="…"`) yazılmaz, resim yalnız `data:` olur, dışarıya istek çıkmaz.
+4. **Port yok.** Uygulama dinleyen soket açmaz.
+5. `tk_` tabloları ekranda gizli olsa da silme kararına ve sayılara girer.
+
+## Birlikte çalışma
+
+```powershell
+git switch main; git pull --rebase           # güncel kal
+git switch -c ozellik/kisa-ad                # her iş kendi dalında
+# ... değiştir, tests\run.ps1 koş ...
+git add -A; git commit -m "Ne değişti"
+git push -u origin ozellik/kisa-ad           # GitHub'da PR aç, öbür kişi bakar
+```
+
+- `main` dalına doğrudan push yerine PR açın. PR birleşince dalı silin.
+- Çakışmada: `git pull --rebase origin main`, çakışan dosyayı düzelt, `git add`, `git rebase --continue`.
+- `cargo fmt` çalıştırmadan commit atmayın (CI bakar).
+- `target/`, `dist/` ve test çıktıları depoya girmez (`.gitignore`).
