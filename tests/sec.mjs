@@ -36,9 +36,9 @@ await api('health'); await api('objs');
 ok('tuzak kod hiç çalışmadı', pwned() === b0, `${pwned() - b0} kez`);
 console.log('geo', JSON.stringify(await api('geo', { table: T('mahalle').oid, col: 'geom' })));
 // 3 page: poisoned names and values
-await js(`$('#tapu').click();for(const t of Object.keys(TABS)){show(t);await ww(700)}for(const g in RG){rg=g;show('rep');await ww(500)}sel=S.tables.find(t=>t.name.startsWith('x"')).oid;im=newIm(sel);show('imp');await fetchRows();$('#grid tr[data-i]').click();$('#ig').click();await ww(800);show('find');$('#fq').value='script';$('#ff button').click();for(let i=0;i<120&&fd.on;i++)await ww(250)`);
-const hit=await js(`return $('#doc').innerText`);ok('zehirli kayıt ekranda yazı olarak duruyor',hit.includes('<script>window.PWN=1</script>'),JSON.stringify(hit.slice(-90)));
-const x = await js(`const b=await api('pdf',{html:report()},1);return {pwn:window.PWN,img:document.querySelectorAll('#main img').length,pdf:b.size}`);
+const hit=await js(`$('#tapu').click();for(const t of Object.keys(TABS)){show(t);await ww(700)}sel=S.tables.find(t=>t.name.startsWith('x"')).oid;im=newIm(sel);show('imp');await fetchRows();const text=$('#grid').textContent;$('#grid tr[data-i]').click();$('#ig').click();await ww(800);return text`);
+ok('zehirli kayıt ekranda yazı olarak duruyor',hit.includes('<script>window.PWN=1</script>'),JSON.stringify(hit.slice(-90)));
+const x = await js(`catalog.query='x"';show('dict');const b=await api('pdf',{html:report()},1);return {pwn:window.PWN,img:document.querySelectorAll('#main img').length,pdf:b.size}`);
 ok('XSS çalışmadı', x.pwn === undefined && x.img === 0, JSON.stringify(x));
 ok('CSP sonradan eklenen kodu durdurur', (await js(`document.body.insertAdjacentHTML('beforeend','<img src=x onerror="window.PWN2=1">');const q=document.createElement('script');q.textContent='window.PWN2=1';document.body.append(q);await ww(500);return window.PWN2===undefined`)) === true);
 ok('dış ağa istek çıkamaz', (await js(`try{await fetch('https://example.com');return false}catch{return true}`)) === true);

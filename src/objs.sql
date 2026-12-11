@@ -13,7 +13,7 @@ SELECT coalesce(json_agg(json_build_array(k, n, d) ORDER BY k, n), '[]')::text F
   SELECT 'İndeks', fn || '.' || quote_ident(i.indexrelid::regclass::text), pg_get_indexdef(i.indexrelid) FROM r JOIN pg_index i ON i.indrelid = r.oid
     WHERE NOT EXISTS (SELECT 1 FROM pg_constraint k WHERE k.conindid = i.indexrelid AND k.contype IN ('p', 'u', 'x'))
   UNION ALL
-  SELECT 'Görünüm', fn, pg_get_viewdef(oid) FROM r WHERE relkind IN ('v', 'm')
+  SELECT CASE WHEN relkind='m' THEN 'Materialized View' ELSE 'View' END, fn, pg_get_viewdef(oid) FROM r WHERE relkind IN ('v', 'm')
   UNION ALL
   SELECT 'Tetikleyici', fn || '.' || quote_ident(t.tgname), pg_get_triggerdef(t.oid) FROM r JOIN pg_trigger t ON t.tgrelid = r.oid WHERE NOT t.tgisinternal
   UNION ALL

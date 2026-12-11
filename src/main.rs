@@ -199,7 +199,8 @@ async fn index() -> R<Response> {
     let csp = format!(
         "default-src 'none'; script-src 'nonce-{n}'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
     );
-    let html = include_str!("index.html").replacen("<script>", &format!("<script nonce=\"{n}\">"), 1);
+    let script = format!("<script nonce=\"{n}\">{}</script>", include_str!("app.js"));
+    let html = include_str!("index.html").replacen("<!-- APP_SCRIPT -->", &script, 1);
     let head =
         [(header::CONTENT_TYPE, "text/html; charset=utf-8".to_string()), (header::CACHE_CONTROL, "no-store".into()), (header::CONTENT_SECURITY_POLICY, csp)];
     Ok((head, html).into_response())

@@ -4,11 +4,9 @@ PostgreSQL için Windows masaüstü aracı. Veritabanını **yalnız okur**.
 
 pgAdmin'de olmayan işlere odaklanır:
 
-- **Diyagram**: tüm şemanın ER diyagramı. Çizgi rengi, ana kayıt silinince ne olacağını gösterir (birlikte silinir, bağı kopar, silmeyi engeller). Çizgi uçları ilişkinin türünü gösterir (çok kayıt, 1:1, ana kayıt zorunlu ya da boş olabilir). Şema seçilir, view'lar eklenir. SVG ve PNG olarak iner.
+- **Diyagram**: şemadaki tablo, View ve Materialized View ilişkilerini gösterir. Uzak görünümde çizim sadeleşir; yakınlaşınca kolon ayrıntıları açılır. Metadata dosyasındaki ilişkiler de eklenebilir. SVG ve PNG olarak indirilebilir.
 - **Pano**: veritabanının durumu grafiklerle: sağlık göstergeleri, yapı kalitesi (açıklama, anahtar, FK indeksi payı), en büyük tablolar, okuma şekli, ölü kayıt, yazma yoğunluğu. Sayılar istatistik görünümlerinden gelir, kayıt okunmaz.
-- **Silme etkisi**: kayıt seç, silinirse hangi tabloda hangi kaydın etkileneceğini gör. Silme ve geri alma SQL'i metin olarak iner, araç kendisi silmez.
-- **Riskli tablolar**, **sözlük**, **tüm tablolarda arama**, **yapı karşılaştırma**.
-- **Canlı durum** ve **denetim**: kilitler, açık işlemler, indeks, bakım, güvenlik/KVKK, PostGIS, ayar önerisi.
+- **Bağımlılık**: kayıt seç, silinirse hangi kayıtların etkileneceğini gör. FK etkileri ve metadata eşleşmeleri ayrı gösterilir.
 - Her ekran **yazdırılır** ya da **PDF** iner (A4–A0).
 - `tk_` ile başlayan tapu tabloları baştan gizlidir, tek kutuyla açılır.
 
@@ -57,10 +55,11 @@ Her PR'dan önce `tests\run.ps1` geçmeli. GitHub Actions her push'ta biçim, cl
 ```
 src/main.rs       HTTP uçları (axum), bağlantı, oturum, sayfa + CSP
 src/window.rs     Pencere (tao + wry/WebView2), PDF basımı
-src/impact.rs     Silme etkisi: FK zinciri, karar, silme/geri alma betiği
+src/impact.rs     Bağımlılık sorgusu: FK zinciri ve eşleşen kayıtlar
 src/tools.rs      Raporlar, yetim kayıt, geometri denetimi, yapı listesi
 src/*.sql         Katalog sorguları; reports.sql başlığı: -- @grup|başlık|not[|i]
-src/index.html    Tüm arayüz: tek dosya, tek <script>
+src/index.html    Pencere düzeni ve stiller
+src/app.js        Ekranlar, metadata okuma, diyagram ve kullanıcı işlemleri
 build.rs          Manifest (release = yönetici) ve ikon
 ```
 
@@ -70,11 +69,11 @@ Sayfa ve API ağ portu açmadan, uygulama içi `app.localhost` protokolüyle ça
 
 Bu kurallar güvenlik için. Bozan değişiklik birleşmez.
 
-1. **Salt okur.** Araç veritabanına yazmaz. Her sorgu `READ ONLY` işlemde, sabit `search_path` ile çalışır. Değiştiren iş yalnız SQL metni olarak kullanıcıya verilir.
+1. **Salt okur.** Araç veritabanına yazmaz. Her sorgu `READ ONLY` işlemde, sabit `search_path` ile çalışır.
 2. **Elle SQL girişi yok.** Ekrandan yalnız tablo OID'si, kolon adı ve değer gelir. Değerler parametre olarak bağlanır, adlar `quote_ident` ile yazılır.
-3. **CSP.** `index.html` içinde tek `<script>` olur (nonce ona konur). Satır içi olay (`onclick="…"`) yazılmaz, resim yalnız `data:` olur, dışarıya istek çıkmaz.
+3. **CSP.** `main.rs`, `app.js` içeriğini sayfaya tek bir nonce ile ekler. Satır içi olay (`onclick="…"`) yazılmaz, resim yalnız `data:` olur, dışarıya istek çıkmaz.
 4. **Port yok.** Uygulama dinleyen soket açmaz.
-5. `tk_` tabloları ekranda gizli olsa da silme kararına ve sayılara girer.
+5. `tk_` tabloları ekranda gizli olsa da bağımlılık hesabına girer.
 
 ## Birlikte çalışma
 

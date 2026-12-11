@@ -6,19 +6,15 @@ PostgreSQL için masaüstü araç. Veritabanını yalnız okur.
 
 ## Ekranlar
 
-Solda menü, yanında tablo listesi var. Tabloyu bir kez seç, üç tablo ekranı da onu gösterir. Açıklama için `?` üstünde bekle.
+Bağlanınca tablo kataloğu açılır. Diyagram ve Bağımlılık ekranlarında başlığın yanındaki açılır listeden tablo seçebilirsin. Açıklama için `?` üstünde bekle.
 
-- **Diyagram**: çizgi rengi, ana kayıt silinince ne olacağını gösterir. Çizgi uçları ilişkinin türünü gösterir: çatal çok kayıt, tek çizgi 1:1, çift çizgi ana kayıt zorunlu, halka ana kayıt boş olabilir. Tabloya tıkla, sürükle, tekerlekle yaklaş. Soldaki kutudan şema seç. "Görünümler" view'ları ekler. Taşıdığın tablolar uygulama açık kaldıkça yerinde kalır, ↺ yerine koyar. "Çıktı al" menüsünden SVG ya da PNG indir.
-- **Pano**: veritabanının durumu grafiklerle. Sağlık ve yapı kalitesi göstergeleri İyi / Dikkat / Kötü der. Çubuğa tıkla, tablonun sözlüğü açılır.
-- **Silme etkisi**: kayıt seç, "Silersem ne olur?" de. Silme ve geri alma SQL'i indir.
-- **Sözlük**: tablonun kolonları. "Tüm tablolar" seçiliyken PDF tam sözlüğü verir.
-- **Riskli tablolar**: silme zinciri en uzun tablolar üstte.
-- **Arama**: bir değeri tüm tablolarda arar.
-- **Karşılaştır**: iki veritabanının yapısı ya da bugünkü yapı ile kayıtlı dosya.
-- **Canlı durum**: oturumlar, kilitler, açık unutulan işlemler, replikasyon.
-- **Denetim**: yapı, performans, bakım, güvenlik ve KVKK, harita (PostGIS), ayar önerisi.
+- **Diyagram**: kırmızı başlık tabloyu, mavi Materialized View'ı, yeşil View'ı gösterir. Uzak görünüm sadeleşir; yakınlaşınca ilişki ve kolon ayrıntıları açılır. Tabloya tıkla, sürükle, tekerlekle yaklaş. Tablo seçince doğrudan ilişkileri görünür. “View / Materialized View” bu nesneleri ve bağımlılıklarını gösterir. “Tüm kolonlar” kapalıyken View ve Materialized View yalnız ilişkili kolonları gösterir. “Metadata” menüsünden Netigma .config dosyası seçebilirsin. İki tablo ve kolonları katalogda eşleştiğinde kesikli çizgi oluşur. Bağımlılık ekranı bu bağlardaki eşleşmeleri ayrıca gösterir. Taşıdığın tablolar uygulama açık kaldıkça yerinde kalır, ↺ varsayılan düzene döner. "Çıktı al" menüsünden SVG ya da PNG indir.
+- **İndeksler** ilişki kolonlarında B-tree/hash ve mekânsal kolonlarda GIST durumunu listeler. Tablo, kolon, tür veya Var / Yok durumuyla filtreleyebilirsin. Metadata dosyası aynı bağlantıda diyagramla paylaşılır.
+- **Pano**: veritabanının durumu grafiklerle. Sağlık ve yapı kalitesi göstergeleri İyi / Dikkat / Kötü der. Bir tablo çubuğuna tıklayınca katalog o tabloya göre filtrelenir.
+- **Bağımlılık**: kayıt seç, "Silersem ne olur?" de. Kayıtları daraltmak için kolon başlığındaki filtreyi aç. FK sonuçlarını ve yüklenmiş metadatadaki doğrudan kayıt eşleşmelerini incele. Geometri ve binary kolonlar önizlemede kısaltılır.
+- **Tablo kataloğu** şema, tablo adı ve tahmini kayıt sayısını listeler.
 
-Adı `tk_` ile başlayan (tapu) tablolar baştan gizlidir. Sol alttaki "Tapu tablolarını da dahil et" kutusu açar. Silme kararı ve sayılar gizliyken de onları hesaba katar.
+Adı `tk_` ile başlayan (tapu) tablolar baştan gizlidir. Sol alttaki "Tapu tablolarını da dahil et" kutusu açar. Bağımlılık hesabı gizliyken de bu tabloları dikkate alır.
 
 Sağ üstteki "Çıktı al" yazdırır ya da PDF indirir (A4-A0).
 
@@ -31,8 +27,7 @@ Sağ üstteki "Çıktı al" yazdırır ya da PDF indirir (A4-A0).
 
 ## Sınırlar
 
-- Tetikleyicinin yaptığı iş hesaplanmaz, yalnız uyarı çıkar.
-- Etki taraması 200.000 bağda durur, sonuç "en az" diye yazılır. Betik sınırı 50.000.
+- Trigger'ın yaptığı iş hesaplanmaz, yalnız adı gösterilir.
+- Etki taraması 200.000 bağda durur; çok sayıda bağlantı varsa sonuçların yalnız bir bölümü gösterilir.
 - RESTRICT her zaman engel sayılır. SET DEFAULT değerinin geçerli olup olmadığına bakılmaz.
-- Geri alma betiği, üretildiği andaki kayıtları tutar. Silmeden hemen önce üret.
 - Sorgu süresi en çok 30 saniye, kilit beklemesi 2 saniye.

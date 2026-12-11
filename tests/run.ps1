@@ -1,4 +1,4 @@
-﻿# Güvenlik ve silme testleri. Geçici bir PostgreSQL kümesi kurar, işi bitince siler.
+# Güvenlik ve silme testleri. Geçici bir PostgreSQL kümesi kurar, işi bitince siler.
 # Gerçek veritabanına dokunmaz. Kullanım (depo kökünden):
 #   powershell -ExecutionPolicy Bypass -File tests\run.ps1            # testler
 #   powershell -ExecutionPolicy Bypass -File tests\run.ps1 -Ekran     # ek olarak ekran görüntüleri
@@ -12,7 +12,14 @@ $env:PGBIN = $PgBin; $env:PGCLIENTENCODING = 'UTF8'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 foreach ($t in 'initdb', 'pg_ctl', 'psql', 'createdb') { if (-not (Test-Path "$PgBin\$t.exe")) { throw "$PgBin\$t.exe yok. -PgBin ile PostgreSQL bin klasörünü ver." } }
 if (Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue) { throw "$port portu dolu. Önceki test açık kalmış olabilir." }
-if (Test-Path $tmp) { Remove-Item -Recurse -Force $tmp }
+if (Test-Path $tmp) {
+    for ($attempt = 0; $attempt -lt 10; $attempt++) {
+        Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
+        if (-not (Test-Path $tmp)) { break }
+        Start-Sleep -Seconds 2
+    }
+    if (Test-Path $tmp) { throw 'Önceki testin WebView2 dosyaları hâlâ kullanılıyor.' }
+}
 New-Item -ItemType Directory -Force "$tmp\lad" | Out-Null
 
 function Invoke-Pg([string]$db, [string[]]$a) {
@@ -47,7 +54,7 @@ try {
     $pc = Start-Process "$PgBin\pg_ctl.exe" -ArgumentList '-D', "`"$tmp\pg`"", '-o', "`"-p $port -c listen_addresses=127.0.0.1`"", '-l', "`"$tmp\pg.log`"", '-w', 'start' -PassThru -WindowStyle Hidden
     $pc.WaitForExit(); if ($pc.ExitCode) { throw 'PostgreSQL açılmadı, bak: tests\.calisma\pg.log' }
     foreach ($d in 'demo', 'big') { & "$PgBin\createdb.exe" -h 127.0.0.1 -p $port -U demo $d }
-    Invoke-Pg demo @('-f', "$here\demo.sql", '-f', "$here\tk.sql", '-f', "$here\evil.sql")
+    Invoke-Pg demo @('-f', "$here\demo.sql", '-f', "$here\tk.sql", '-f', "$here\evil.sql", '-f', "$here\metadata.sql")
     Invoke-Pg big @('-f', "$here\big.sql")
     Invoke-Pg demo @('-c', 'create role okur login', '-c', 'grant usage on schema public to okur', '-c', 'create table kilitli(id int primary key)', '-c', 'grant select on all tables in schema public to okur')
 
@@ -58,7 +65,7 @@ try {
         Write-Host "Ekran görüntüleri: $tmp"
     }
     # 1) salt okur rol, kilitli tablo, yazdır, filtre
-    $lock = Start-Process "$PgBin\psql.exe" -ArgumentList '-h', '127.0.0.1', '-p', $port, '-U', 'demo', '-d', 'demo', '-c', '"begin; lock table kilitli; select pg_sleep(30)"' -PassThru -WindowStyle Hidden
+    $lock = Start-Process "$PgBin\psql.exe" -ArgumentList '-h', '127.0.0.1', '-p', $port, '-U', 'demo', '-d', 'demo', '-c', '"begin; lock table kilitli; select pg_sleep(90)"' -PassThru -WindowStyle Hidden
     Start-Sleep 2
     $app = Start-App; Invoke-Node sec2.mjs; Stop-App $app; $app = $null
     Stop-Process $lock -Force -ErrorAction SilentlyContinue

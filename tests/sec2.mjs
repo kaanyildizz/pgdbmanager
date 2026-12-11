@@ -19,6 +19,31 @@ for (const g of ['canli','perf','bakim','guv','gis','ayar']) for (const r of awa
 console.log('health', Object.keys(await api('health')).length, 'objs', (await api('objs')).length);
 const r = await api('impact',{table:T('customers').oid,keys:[['10']]}); console.log('okur impact', r.verdict ?? r.error);
 const a = Date.now(), k = await api('rows',{table:T('kilitli').oid}); ok('kilitli tablo beklemeden döner', Date.now()-a < 5000 && /kilitli/.test(k.error||''), `${Date.now()-a} ms ${k.error}`);
-const pr = await js(`let hit=0;const ap=document.body.append.bind(document.body);document.body.append=f=>{ap(f);const o=f.onload;f.onload=()=>{f.contentWindow.print=()=>{hit=f.contentDocument.querySelectorAll('svg .t').length+' '+getComputedStyle(f.contentDocument.querySelector('.top')).display};o()}};$('#print').click();await ww(1500);return 'yazdır '+hit`); ok('yazdır sayfası hazırlanır', /^yazdır [1-9]\d* flex$/.test(pr), pr);
-const fl = await js(`sel=S.tables.find(t=>t.name==='orders').oid;im=newIm(sel);show('imp');await fetchRows();$('#ic').click();$('#ic').click();const set=(i,k,v)=>{const x=document.querySelector('[data-c="'+i+'"] [data-k='+k+']');x.value=v;x.dispatchEvent(new Event('input',{bubbles:true}))};set(0,'col','id');set(0,'op','<=');set(0,'val','9');set(1,'col','staff_id');set(1,'op','=');set(1,'val','2');$('#if').requestSubmit();await ww(900);const n=im.rows.rows.length;$('#ia').click();await ww(1200);return n+' satır; '+$('#doc h2').innerText+' | '+$('#doc .dim').innerText`); ok('filtre ile seçim', String(fl).startsWith('3 satır'), fl);
+const pr = await js(`show('er');let hit=0;const ap=document.body.append.bind(document.body);document.body.append=f=>{ap(f);const o=f.onload;f.onload=()=>{f.contentWindow.print=()=>{hit=f.contentDocument.querySelectorAll('svg .t').length+' '+getComputedStyle(f.contentDocument.querySelector('.top')).display};o()}};$('#print').click();await ww(1500);return 'yazdır '+hit`); ok('yazdır sayfası hazırlanır', /^yazdır [1-9]\d* flex$/.test(pr), pr);
+// Exercise the file picker on the diagram, then inspect the same relationships in the index report.
+await js("show('er')");
+const dom=await c('DOM.getDocument');
+const input=await c('DOM.querySelector',{nodeId:dom.root.nodeId,selector:'#meta-file'});
+const {fileURLToPath}=await import('node:url');
+const config=process.env.PGDB_TEST_META || fileURLToPath(new URL('./metadata.config',import.meta.url));
+await c('DOM.setFileInputFiles',{nodeId:input.nodeId,files:[config]});
+const checks=await js(`for(let i=0;i<150&&!metadata.file;i++)await ww(100);
+  const samples=metadata.links.filter(f=>T[f.child].schema==='belnet_test'&&T[f.parent].schema==='belnet_test');
+  const edges=erModel().L.filter(l=>l.act==='meta');
+  const onDiagram=samples.every(f=>edges.some(l=>l.c===f.child&&l.p===f.parent));
+  show('idx');
+  const reportRows=Array.from(document.querySelectorAll('#doc tbody tr'),r=>Array.from(r.cells,c=>c.textContent));
+  const has=(table,col,status='Yok')=>reportRows.some(r=>r[0]===table&&r[1]===col&&r[3]===status);
+  return [samples.length>=3,onDiagram,has('belnet_test.tbs_kira_alma_sozlesme_tebligat','tbs_kira_alma_sozlesme_id'),
+    has('belnet_test.tbs_tahsis_lojman','tbs_tasinmaz_id','Var'),has('belnet_test.tasinmaz_hisse_durumu','tasinmaz_id'),
+    has('belnet_test.tbs_kira_alma_sozlesme_tebligat','konum'),has('belnet_test.tbs_tahsis_lojman','sinir','Var'),samples.length,metadata.skipped]`);
+ok('BELNET bağları, ilişki indeksi ve GiST kontrolü',Array.isArray(checks)&&checks.slice(0,7).every(Boolean),checks);
+
+const scope=await js(`$('#ixstate').value='Yok';$('#ixstate').dispatchEvent(new Event('change'));$('#ixtype').value='GIST';$('#ixtype').dispatchEvent(new Event('change'));const rows=Array.from(document.querySelectorAll('#doc tbody tr'));const filtered=rows.length>0&&rows.every(r=>r.cells[2].textContent==='GIST'&&r.cells[3].textContent==='Yok');show('er');$('#choose').click();$('#lq').value='orders';$('#lq').dispatchEvent(new Event('input'));$('#li button[data-o]').click();return filtered&&er.hops===1&&T[er.focus].name==='orders'&&$('#list').hidden`);
+ok('İndeks durum filtresi ve seçili tablonun diyagramı',scope===true,scope);
+const catalogFlow=await js(`show('dict');const input=$('#catalog-query');input.value='orders';input.dispatchEvent(new Event('input'));const row=$('#doc tbody tr');row.click();return [Array.from(document.querySelectorAll('#doc th'),x=>x.textContent),row.cells[1].textContent,row.isConnected]`);
+ok('katalog üç sütun gösterir ve satıra tıklanınca liste açık kalır',JSON.stringify(catalogFlow)===JSON.stringify([['Şema','Tablo','Tahmini kayıt sayısı'],'orders',true]),catalogFlow);
+const fl = await js(`sel=S.tables.find(t=>t.name==='orders').oid;im=newIm(sel);show('imp');await fetchRows();const filter=async(col,op,val)=>{document.querySelector('[data-col="'+im.rows.cols.indexOf(col)+'"]').click();$('#rules select').value=op;$('#rules input').value=val;$('#column-filter form').requestSubmit();for(let i=0;i<100&&!im.rows;i++)await ww(100)};await filter('id','<=','9');await filter('staff_id','=','2');const n=im.rows.rows.length;$('#grid tr[data-i]').click();$('#ig').click();await ww(1200);return n+' satır; '+$('#doc h2').innerText+' | '+$('#doc .dim').innerText`); ok('filtre ile seçim', String(fl).startsWith('3 satır'), fl);
+const catalogPages=await js(`await api('switch',{db:'big'});show('dict');await load();const first=$('#doc tbody tr').textContent;$('#doc [data-page="1"]').click();const second=$('#doc tbody tr').textContent;const count=document.querySelectorAll('#doc tbody tr').length;$('#doc [data-page="-1"]').click();return first!==second&&count===50&&$('#doc tbody tr').textContent===first`);
+ok('250 tabloluk katalogda sayfalama',catalogPages===true,catalogPages);
 console.log(bad ? `\n${bad} HATA` : '\nHEPSİ GEÇTİ'); process.exit(bad ? 1 : 0);

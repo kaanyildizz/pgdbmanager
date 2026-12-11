@@ -39,14 +39,12 @@ input:not([type=checkbox]),select{padding:7px 10px;border:1px solid #c9d2da;bord
 input[type=checkbox]{width:16px;height:16px;accent-color:var(--acc);vertical-align:-3px;margin:0 6px 0 0}
 :focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 [hidden]{display:none!important}
-/* login */
 #login{height:100%;display:grid;place-items:center;background:var(--soft);overflow:auto}
 #login form{width:380px;background:#fff;border:1px solid var(--line);border-radius:12px;padding:32px;display:grid;gap:16px}
 #login .logo{width:64px;height:64px;display:block;margin:0 auto}#login h1{font-size:20px;font-weight:600;text-align:center;margin:-6px 0 4px}
 #login label{display:grid;gap:5px;font-size:13px;color:var(--dim)}#login label input,#login label select{color:var(--ink);font-size:14px;padding:9px 11px;width:100%}
 #login .two{display:grid;grid-template-columns:1fr 96px;gap:12px}#login .go{padding:10px}#login .err{color:var(--del);margin:0;overflow-wrap:anywhere}#login details summary{color:var(--dim);font-size:13px}#login details label{margin-top:10px}
-/* app frame */
-#app{height:100%;display:grid;grid-template-columns:212px auto minmax(0,1fr)}
+#app{height:100%;display:grid;grid-template-columns:200px minmax(0,1fr)}
 #side{background:#fff;border-right:1px solid var(--line);display:flex;flex-direction:column;padding:14px 10px;gap:2px;overflow:auto}
 #side select{width:100%;font-weight:600}#info{font-size:12px;color:var(--dim);padding:4px 4px 8px}
 #nav b{display:block;font-size:12px;font-weight:500;color:var(--dim);padding:14px 10px 4px}
@@ -56,7 +54,7 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--acc);vertical-ali
 #list{width:248px;background:#fff;border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
 #list>div:first-child{padding:14px 12px 8px}#lq{width:100%}#li{overflow:auto;padding:0 8px 12px;flex:1}
 #li button{display:flex;gap:8px;width:100%;border:0;background:none;padding:6px 8px;text-align:left}#li button span:first-child{flex:1;overflow:hidden;text-overflow:ellipsis}#li button:hover{background:var(--soft)}#li button.on{background:var(--accbg);color:var(--acc);font-weight:600}#li small{color:var(--dim);font-weight:400;font-variant-numeric:tabular-nums}
-#right{grid-column:3;display:flex;flex-direction:column;min-width:0;min-height:0}
+#right{grid-column:2;display:flex;flex-direction:column;min-width:0;min-height:0}
 #head{display:flex;gap:10px;align-items:center;padding:12px 20px;min-height:60px}#head h1{font-size:20px;font-weight:600;margin:0}#head .sp{flex:1}
 #main{flex:1;min-height:0;overflow:auto;padding:0 20px 20px;display:flex;flex-direction:column}#main>*{flex:none}#main>.fill{flex:1 1 0;min-height:220px}
 .card{background:#fff;border:1px solid var(--line);border-radius:8px}.pad{padding:18px}
@@ -76,415 +74,30 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--acc);vertical-ali
 .chk>summary{list-style:none}.chk>summary::-webkit-details-marker{display:none}.chk>summary::after{content:"";margin-left:auto;width:8px;height:8px;border:solid var(--dim);border-width:0 2px 2px 0;transform:rotate(45deg);flex:none}.chk[open]>summary::after{transform:rotate(225deg)}.chk>summary:hover{background:var(--soft);border-radius:8px}.chk .in{max-height:60vh;overflow:auto}
 ul.tree summary:hover{background:var(--soft)}tr.lk{cursor:pointer}tr.lk:hover{background:var(--soft)}
 td button.txt{padding:0 0 0 8px;font-size:12px}
-progress{width:220px;accent-color:var(--acc)}
-@media(max-width:1100px){#app{grid-template-columns:184px auto minmax(0,1fr)}#list{width:190px}}
+.meta-input{position:absolute;width:1px;height:1px;clip-path:inset(50%)}.bar:has(.meta-input:focus-visible) label[for="meta-file"]{outline:2px solid var(--acc)}
+.catalog-tools input{flex:1;max-width:480px}.catalog-tools select{max-width:240px}
+.catalog-foot{display:flex;align-items:center;gap:10px;padding:12px 16px;border-top:1px solid var(--line)}.catalog-foot span{margin-right:auto}
+button.table-link{padding:0;background:none;border:0;color:var(--acc);text-align:left;white-space:normal;font-weight:600;overflow-wrap:anywhere}button.table-link:hover{text-decoration:underline}
+.catalog-table thead{background:var(--soft)}.catalog-table small{display:block;color:var(--dim)}.table-detail h2{font:600 22px Consolas,monospace;overflow-wrap:anywhere}.table-detail h3{border-bottom:1px solid var(--line);padding-bottom:6px}.relations{margin:0;padding-left:1.4em}.relations li{padding:3px 0}
+@media(max-width:1100px){#app{grid-template-columns:165px minmax(0,1fr)}#list{width:190px}}
+#chooser{position:relative;min-width:0}#choose{max-width:32vw;overflow:hidden;text-overflow:ellipsis}#chooser #list{position:absolute;top:calc(100% + 4px);left:0;width:min(330px,66vw);max-height:55vh;z-index:12;border:1px solid var(--line);border-radius:7px;box-shadow:0 6px 20px #15243620}
+.er-options summary{cursor:pointer;color:var(--dim)}
+.er-options{position:relative}.er-options>div{position:absolute;top:calc(100% + 8px);right:0;min-width:245px;z-index:5;background:#fff;border:1px solid var(--line);box-shadow:0 4px 14px #15243618;border-radius:6px;padding:12px;display:grid;gap:10px}
+.col-filter{border:0;padding:2px 5px;background:transparent;color:var(--dim);vertical-align:middle}.col-filter.active{color:var(--acc);background:var(--accbg)}#column-filter{position:fixed;inset:auto;margin:0;border:1px solid var(--line);border-radius:6px;padding:12px;width:min(320px,95vw);max-height:65vh;overflow:auto;box-shadow:0 4px 18px #15243625}.filter-rule,.filter-actions{display:flex;gap:6px;margin-top:8px}.filter-rule input{width:0;flex:1}.filter-actions{justify-content:flex-end}
+#side{background:#e5efef;border-color:#c3d3d5}#head{background:#f0f6f6;border-bottom:1px solid #cbd9da;margin-bottom:12px}#app{background:#eef2f4}#nav button.on{background:#cce4e2;color:#175959}#doc th,#grid th{background:#e8f1f1}#erbox{background-color:#f8fbfb;background-image:radial-gradient(#cedddb 1px,transparent 1px);background-size:18px 18px}:root{--acc:#246a70;--accbg:#dfefed}
+#erbox,#erbox *{user-select:none;-webkit-user-select:none}#er:active,#er:active .t{cursor:grabbing}
+.er-bar{gap:10px}.er-actions{display:inline-flex;align-items:center;flex-wrap:wrap;gap:0;border:1px solid #bfd1d3;background:#fff;border-radius:9px;padding:3px}.er-actions>label,.er-actions>details>summary{display:inline-flex;align-items:center;min-height:30px;padding:4px 11px;border-radius:6px;cursor:pointer;font-size:13px}.er-actions>label:hover,.er-actions>details>summary:hover{background:var(--accbg)}.er-actions input{accent-color:var(--acc)}.er-options>div{left:0;right:auto}.er-legend{position:absolute;z-index:2;left:12px;top:12px;display:flex;gap:11px;flex-wrap:wrap;align-items:center;padding:7px 10px;border:1px solid #d2e0e0;border-radius:8px;background:#fffffff2;box-shadow:0 2px 8px #193b4212;font-size:12px;color:#334a52;pointer-events:none}.er-legend span{display:inline-flex;align-items:center;gap:5px}.er-legend i{display:inline-block;width:10px;height:10px;border-radius:3px}.er-table{background:#ba3840}.er-mat{background:#2874b5}.er-view{background:#25865a}
+.impact-head{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;border-bottom:1px solid var(--line);padding-bottom:14px}.impact-head p{margin:4px 0 0}.impact-total{background:#dfefed;color:#175959;border-radius:20px;padding:5px 11px;font-weight:600;white-space:nowrap}.impact-list{display:grid;gap:8px}.impact-item{border:1px solid #dce5e9;border-radius:9px;overflow:hidden;background:#fff}.impact-item>summary{list-style:none;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:11px 14px;cursor:pointer}.impact-item>summary::-webkit-details-marker{display:none}.impact-item>summary:hover{background:#f1f7f7}.impact-item small{display:block;color:var(--dim);font-size:12px;margin-top:1px}.impact-arrow{color:var(--dim)}.impact-item[open] .impact-arrow{transform:rotate(180deg)}.impact-item .scroll{border-top:1px solid var(--line)}.impact-empty{padding:28px;text-align:center;color:var(--dim);background:#f4f8f8;border-radius:9px;margin-top:18px}.impact-trigger{margin-top:18px}.impact-loading{margin:auto;min-width:300px;padding:40px;text-align:center;display:grid;justify-items:center;gap:8px}.spinner{display:block;width:32px;height:32px;border:3px solid #d6e7e7;border-top-color:var(--acc);border-radius:50%;animation:spin .8s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
+.impact-item table{width:max-content;min-width:100%;table-layout:auto}.impact-item th,.impact-item td{white-space:nowrap}.impact-item td{padding-top:6px;padding-bottom:6px}.cell-preview{display:block;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 </style></head><body>
 <div id="login" hidden></div>
 <div id="app" hidden>
  <div id="side"><select id="dbs" aria-label="Veritabanı"></select><div id="info"></div><nav id="nav"></nav><span class="sp"></span>
   <label><input type="checkbox" id="tapu"><span>Tapu tablolarını da dahil et <span class="dim" id="tapun"></span></span></label><button id="bye">Çıkış</button></div>
- <div id="list"><div><input id="lq" type="search" placeholder="Tablo ara" aria-label="Tablo ara"></div><div id="li"></div></div>
- <div id="right"><div id="head"><h1 id="ttl"></h1><span class="q" id="hq" tabindex="0">?</span><span class="sp"></span>
+
+ <div id="right"><div id="head"><h1 id="ttl"></h1><div id="chooser"><button id="choose" aria-expanded="false" aria-controls="list">Tablo seç ▾</button><div id="list" hidden><div><input id="lq" type="search" placeholder="Tablo ara" aria-label="Tablo ara"></div><div id="li"></div></div></div><span class="sp"></span>
    <div id="out"><button id="ob" aria-haspopup="true">Çıktı al</button><div id="menu" hidden><div class="seg" id="paper">A4 A3 A2 A1 A0</div><button id="pdf" class="go">PDF indir</button><button id="print">Yazdır</button><button id="svg">SVG indir</button><button id="png">PNG indir</button></div></div></div>
   <main id="main"></main></div>
 </div>
 <div id="tip" role="tooltip" hidden></div><div id="msg" role="status" hidden></div>
-<script>
-'use strict';
-const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)],esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
-const nf=n=>n==null?'?':Number(n).toLocaleString('tr-TR');
-const ACT={a:'NO ACTION',r:'RESTRICT',c:'CASCADE',n:'SET NULL',d:'SET DEFAULT'};
-const COL={c:'#b3261e',n:'#c77700',d:'#c77700',a:'#5b3fa0',r:'#5b3fa0'};
-const ST={block:'Engelliyor',delete:'Silinir',update:'Bağı kopar',manual:'Önce silinmeli'};
-// key: [menu name, tip, icon path]
-const TABS={er:['Diyagram','Çizgi rengi, ana kayıt silinince ne olacağını gösterir. Tabloya tıkla, sürükle, tekerlekle yaklaş.','M4 4h6v5H4zM14 15h6v5h-6zM7 9v8h7'],
-  imp:['Silme etkisi','Kayıt seç, silinirse neyin etkileneceğini gör. Hiçbir şey silinmez.','M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13M10 11v5M14 11v5'],
-  dict:['Sözlük','Tablonun kolonları, tipleri ve bağları.','M5 4h12a2 2 0 012 2v14H7a2 2 0 01-2-2zM9 9h6M9 13h6'],
-  dash:['Pano','Veritabanının durumu grafiklerle. Sayılar istatistik tablolarından gelir, kayıt okunmaz. Çubuğa tıkla, tablonun sözlüğü açılır.','M5 20V11M12 20V5M19 20v-6M3 20h18'],
-  risk:['Riskli tablolar','Bir kayıt silinince zincirin nereye uzanabileceği. Yüksek: 3 ve üstü tablo ya da 2 ve üstü adım.','M12 4l9 16H3zM12 10v4M12 17v.1'],
-  find:['Arama','Yazdığın değeri tüm tabloların kayıtlarında arar.','M11 4a7 7 0 100 14 7 7 0 000-14zM16 16l4 4'],
-  cmp:['Karşılaştır','İki veritabanının yapısını karşılaştırır. Kayıtlara bakmaz.','M4 5h6v14H4zM14 5h6v14h-6z'],
-  live:['Canlı durum','5 saniyede bir yenilenir.','M3 12h4l3-7 4 14 3-7h4'],
-  rep:['Denetim','Önerilen SQL yalnız metindir, araç çalıştırmaz.','M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM9 12l2 2 4-4']};
-const MENU=[['Tablolar','er','imp','dict'],['Veritabanı','dash','risk','find','cmp'],['Sunucu','live','rep']],LISTED=['er','imp','dict'];
-let tok=sessionStorage.tok||'',S,T,VW={},tab='er',sel=0,guess=[],H,busy=0,paper='A4',opened={};
-let er={schema:'',focus:0,hops:1,full:false,g:true,v:false,pos:{},vb:null};
-const erMem=new Map;// dragged layout per view of the whole schema, this session only
-const newIm=(t=0,pick=[])=>({t,q:'',conds:[],pick,rows:null,keys:new Map,res:null,req:null,label:'',sc:null});let im=newIm();
-const OPS=[['=','eşit'],['<>','eşit değil'],['>','büyük'],['>=','büyük eşit'],['<','küçük'],['<=','küçük eşit'],['has','içerir'],['null','boş'],['notnull','dolu']];
-const keyText=(pk,k)=>pk.length?pk.map((c,i)=>`${c} = ${k[i]}`).join(', '):`satır ${k[1]}`;
-const cut=(s,n)=>s.length>n?s.slice(0,n-1)+'…':s;
-const q=t=>t?`<span class="q" tabindex="0" data-tip="${esc(t)}">?</span>`:'';
-
-function msg(t,err){const m=$('#msg');m.textContent=t;m.className=err?'err':'';m.hidden=!t;clearTimeout(msg.t);if(t)msg.t=setTimeout(()=>m.hidden=true,err?9000:3000)}
-const why=m=>[[/password authentication failed|parola doğrulaması/i,'Kullanıcı adı veya parola yanlış'],[/password missing/i,'Parola yaz'],[/database .* does not exist/i,'Bu adda veritabanı yok'],[/os error (10061|10060|10065|10051)/,'Sunucuya ulaşılamadı. Adresi ve portu kontrol et'],[/os error 11001/,'Sunucu adı bulunamadı'],[/no pg_hba\.conf entry/i,'Sunucu bu bağlantıya izin vermiyor (pg_hba.conf)'],[/lock timeout/i,'Tablo şu an kilitli, biraz sonra dene'],[/statement timeout/i,'Çok uzun sürdü, durduruldu']].find(([r])=>r.test(m))?.[1]||m.replace(/^permission denied for (\w+) (.*)$/,'Yetkin yok: $2');
-async function api(p,b={},raw){
-  document.body.style.cursor=++busy?'progress':'';
-  try{const r=await fetch('/api/'+p,{method:'POST',headers:{'content-type':'application/json','x-token':tok},body:JSON.stringify(b)});
-    if(!r.ok){let e=await r.text();try{e=JSON.parse(e).error}catch{}throw Error(why(String(e||r.status)))}
-    return raw?r.blob():r.json()
-  }finally{if(!--busy)document.body.style.cursor=''}}
-// run async click; show error
-const run=f=>async(...a)=>{try{await f(...a)}catch(e){msg(e.message,1)}};
-function save(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),9000)}
-const tn=o=>{const t=T[o]||VW[o];return t?(t.schema==='public'?'':t.schema+'.')+t.name:'#'+o};
-const opts=(a,v)=>a.map(([k,l])=>`<option value="${esc(k)}"${k==v?' selected':''}>${esc(l)}</option>`).join('');
-// tk_ tables = tapu. Hidden from lists by default. Delete math still sees them.
-let tapu=false;const isTk=o=>/^tk_/i.test(T[o]?.name??''),vis=o=>tapu||!isTk(o);
-const VT=()=>S.tables.filter(t=>vis(t.oid)),VG=()=>guess.filter(g=>vis(g.child)&&vis(g.parent));
-const tkText=s=>/(^|\.)"?tk_[^.]*$/i.test(s),tkN=x=>tapu?0:[...x].filter(isTk).length;
-const SQLC=['Öneri','Kesmek için','SQL'];
-const tbl=(c,rows)=>`<table><thead><tr>${c.map(x=>`<th>${esc(x)}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${r.map((v,i)=>`<td>${v==null||v===''?'<span class="dim">–</span>':SQLC.includes(c[i])?`<code>${esc(v)}</code>${/\s/.test(v)?`<button class="txt noprint" data-copy="${esc(v)}">Kopyala</button>`:''}`:esc(v)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
-// one check line: opens to a table
-function chk(r){
-  const n=r.rows?.length||0,one=r.info&&n===1&&!r.grid,o=opened[r.title]??r.open,badge=r.error?'<span class="tag off">Alınamadı</span>':n?`<span class="tag ${r.info?'off':r.sev||'update'}">${one?'Bilgi':nf(n)}</span>`:`<span class="tag ${r.info?'off':'okb'}">${r.info?'Yok':'Sorun yok'}</span>`,head=`${badge}<span class="t">${esc(r.title)}</span>${q(r.note)}`;
-  if(!n&&!r.error)return`<div class="chk"><div class="row">${head}</div></div>`;
-  return`<details class="chk" data-k="${esc(r.title)}"${o?' open':''}><summary>${head}</summary><div class="in">${r.error?`<p>${esc(why(r.error))}</p>`:one?`<div class="kv">${r.cols.map((c,i)=>`<span class="dim">${esc(c)}<b>${esc(r.rows[0][i]??'–')}</b></span>`).join('')}</div>`:(r.top||'')+tbl(r.cols,r.rows)}</div></details>`}
-const rank=r=>r.error?2:r.rows.length?(r.info?1:0):3,chks=l=>[...l].sort((a,b)=>rank(a)-rank(b)).map(chk).join('');
-const noTk=r=>{const i=r.cols?.indexOf('Tablo')??-1;return i<0||tapu?r:{...r,rows:r.rows.filter(x=>!tkText(x[i]??''))}};
-
-/* ---- login ---- */
-function login(){
-  $('#app').hidden=true;$('#login').hidden=false;const l=JSON.parse(localStorage.conn||'{"host":"localhost","port":5432,"user":"postgres","db":"postgres","ssl":"prefer"}');
-  $('#login').innerHTML=`<form><svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#2b6390"/><g fill="none" stroke="#fff" stroke-width="3.5"><ellipse cx="32" cy="19" rx="15" ry="6"/><path d="M17 19v26c0 3.3 6.7 6 15 6s15-2.7 15-6V19M17 32c0 3.3 6.7 6 15 6s15-2.7 15-6"/></g></svg><h1>Veritabanına bağlan</h1>
-  <div class="two"><label>Sunucu<input name="host" required value="${esc(l.host)}"></label><label>Port<input name="port" inputmode="numeric" pattern="[0-9]+" required value="${esc(l.port)}"></label></div>
-  <label>Veritabanı<input name="db" required value="${esc(l.db)}"></label><label>Kullanıcı<input name="user" required value="${esc(l.user)}"></label>
-  <label>Parola<input name="password" type="password" autocomplete="off"></label>
-  <details${l.ssl==='prefer'?'':' open'}><summary>Güvenli bağlantı (SSL)</summary><label>Mod<select name="ssl">${opts([['prefer','Varsa kullan'],['require','Zorunlu'],['verify','Zorunlu, sertifikayı doğrula'],['disable','Kapalı']],l.ssl)}</select></label></details>
-  <p class="err" role="alert" hidden></p><button class="go">Bağlan</button></form>`;
-  const f=$('#login form'),b=$('#login .go'),er=$('#login .err');f.password.focus();
-  f.onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(f));d.port=+d.port;b.disabled=true;b.textContent='Bağlanıyor…';er.hidden=true;
-    try{tok=sessionStorage.tok=(await api('connect',d)).token;delete d.password;localStorage.conn=JSON.stringify(d);await load()}
-    catch(x){er.textContent=x.message;er.hidden=false}finally{b.disabled=false;b.textContent='Bağlan'}}}
-const links=o=>S.fks.filter(f=>(f.child===o||f.parent===o)&&vis(f.child)&&vis(f.parent)).length;
-async function load(){
-  S=await api('schema');T=Object.fromEntries(S.tables.map(t=>[t.oid,t]));VW=Object.fromEntries(S.views.map(v=>[v.oid,v]));erMem.clear();
-  S.fks=S.fks.filter(f=>T[f.child]&&T[f.parent]);H=null;cm='';fd={q:'',html:'',hits:[],id:fd.id+1,on:false};im=newIm();findGuess();
-  const big=VT().length>30;sel=big?hub():0;er={...er,schema:'',hops:big?1:99,pos:{},vb:null};
-  $('#login').hidden=true;$('#login').innerHTML='';$('#app').hidden=false;$('#dbs').innerHTML=opts(S.dbs.map(d=>[d,d]),S.db);info();show(tab)}
-const hub=()=>VT().map(t=>[links(t.oid),t.oid]).sort((a,b)=>b[0]-a[0])[0]?.[1]||0;
-function info(){const n=S.tables.filter(t=>isTk(t.oid)).length;$('#tapu').checked=tapu;$('#tapun').textContent=`(${n})`;$('#info').textContent=`PG ${S.version.split(' ')[0]} · ${S.size} · ${VT().length} tablo`}
-function show(t){tab=t;clearTimeout(liveT);
-  $('#nav').innerHTML=MENU.map(([g,...k])=>`<b>${g}</b>`+k.map(x=>`<button data-t="${x}" class="${x===t?'on':''}"${x===t?' aria-current="page"':''} title="${TABS[x][0]}"><svg viewBox="0 0 24 24"><path d="${TABS[x][2]}"/></svg><span>${TABS[x][0]}</span></button>`).join('')).join('');
-  $('#ttl').textContent=TABS[t][0];$('#svg').hidden=$('#png').hidden=t!=='er';$('#hq').dataset.tip=TABS[t][1];$('#list').hidden=!LISTED.includes(t);if(LISTED.includes(t))list();
-  ({er:erView,imp:impOpen,dict:dictView,dash:dashView,risk:riskView,find:findView,cmp:cmpView,live:liveView,rep:repView})[t]()}
-function list(){const s=$('#lq').value.trim().toLowerCase(),ts=VT().filter(t=>tn(t.oid).toLowerCase().includes(s));
-  $('#li').innerHTML=(tab==='dict'&&!s?`<button data-o="0" class="${sel?'':'on'}"><span>Tüm tablolar</span></button>`:'')+(ts.map(t=>`<button data-o="${t.oid}" class="${t.oid===sel?'on':''}" title="${esc(tn(t.oid))}"><span>${esc(tn(t.oid))}</span><small>${t.rows==null?'':nf(t.rows)}</small></button>`).join('')||'<p class="dim" style="padding:8px">Tablo yok</p>');
-  $('#li .on')?.scrollIntoView({block:'nearest'})}
-function pick(o){sel=+o;if(tab==='imp')im.res=null;er.vb=null;if(er.hops!==99)er.pos={};show(tab)}
-
-/* ---- guess links that have no FK ---- */
-function findGuess(){
-  guess=[];const fam=t=>/^(smallint|integer|bigint|numeric)/.test(t)?'n':t.replace(/\(.*/,'').replace('character varying','text');
-  const one=S.tables.map(t=>({t,k:t.cols.filter(c=>c.pk)})).filter(x=>x.k.length===1);
-  const has=new Set(S.fks.flatMap(f=>f.cc.map(c=>f.child+'|'+c)));
-  for(const t of S.tables)for(const c of t.cols){
-    if(has.has(t.oid+'|'+c.n)||(c.pk&&t.cols.filter(x=>x.pk).length===1))continue;
-    const m=/^(.+?)_?id$/i.exec(c.n);if(!m)continue;const b=m[1].toLowerCase();
-    const names=new Set([b,b+'s',b+'es',b+'ler',b+'lar',b.replace(/y$/,'ies')]);
-    const hit=one.filter(({t:p,k})=>p!==t&&fam(k[0].t)===fam(c.t)&&(names.has(p.name.toLowerCase())||k[0].n.toLowerCase()===c.n.toLowerCase()))
-      .sort((x,y)=>(y.t.schema===t.schema)-(x.t.schema===t.schema)||names.has(y.t.name.toLowerCase())-names.has(x.t.name.toLowerCase()))[0];
-    if(hit)guess.push({child:t.oid,col:c.n,parent:hit.t.oid,pcol:hit.k[0].n})}}
-
-/* ---- what one delete may touch, by schema only ---- */
-function reach(root){
-  const del=new Map([[root,0]]),upd=new Set,blk=new Set,q=[root];
-  while(q.length){const t=q.shift();for(const f of S.fks)if(f.parent===t){
-    if(f.act==='c'){if(!del.has(f.child)){del.set(f.child,del.get(t)+1);q.push(f.child)}}
-    else if((f.act==='n'&&!f.bad)||f.act==='d')upd.add(f.child);else blk.add(f.child)}}
-  const depth=Math.max(...del.values());del.delete(root);return{del,upd,blk,depth}}
-/* ---- diagram ---- */
-const W=230,RH=18,HH=26;
-function erTables(){
-  let ids=new Set(VT().filter(t=>!er.schema||t.schema===er.schema).map(t=>t.oid));
-  if(er.focus){ids=new Set([er.focus]);for(let i=0;i<er.hops;i++){const now=new Set(ids);
-    for(const f of [...S.fks,...(er.g?guess:[])].filter(f=>vis(f.child)&&vis(f.parent))){if(now.has(f.child))ids.add(f.parent);if(now.has(f.parent))ids.add(f.child)}}}
-  // views: those that read from what is shown (a view on a view too)
-  for(let more=er.v;more;){more=false;for(const v of S.views)if(!ids.has(v.oid)&&(er.focus||!er.schema||v.schema===er.schema)&&v.deps.some(d=>ids.has(d))){ids.add(v.oid);more=true}}
-  return ids}
-function erModel(){
-  const ids=erTables(),fk=S.fks.filter(f=>ids.has(f.child)&&ids.has(f.parent)),gs=er.g?guess.filter(g=>ids.has(g.child)&&ids.has(g.parent)):[];
-  const keep=new Set([...S.fks.flatMap(f=>[...f.cc.map(c=>f.child+'|'+c),...f.pc.map(c=>f.parent+'|'+c)]),...guess.map(g=>g.child+'|'+g.col)]);
-  const N={};for(const o of ids){const v=VW[o],cols=v?(er.full?v.cols:[]):T[o].cols.filter(c=>er.full||c.pk||keep.has(o+'|'+c.n));N[o]={o,v:!!v,cols,h:HH+cols.length*RH+6,x:0,y:0}}
-  const L=[...fk.map(f=>({c:f.child,p:f.parent,cc:f.cc[0],pc:f.pc[0],act:f.bad?'r':f.act,uq:f.uq,opt:f.opt})),...gs.map(g=>({c:g.child,p:g.parent,cc:g.col,pc:g.pcol,act:'?'})),
-    ...[...ids].filter(o=>VW[o]).flatMap(o=>VW[o].deps.filter(d=>ids.has(d)&&d!==o).map(d=>({c:o,p:d,act:'v'})))];
-  layout(N,L);for(const o in N)if(er.pos[o])Object.assign(N[o],er.pos[o]);return{N,L}}
-function layout(N,L){
-  const nb={},up={};for(const o in N){nb[o]=[];up[o]=[]}
-  for(const l of L)if(l.c!==l.p){nb[l.c].push(l.p);nb[l.p].push(l.c);up[l.c].push(l.p)}
-  const seen=new Set,comps=[],solo=[];
-  for(const o in N){if(seen.has(o))continue;const c=[o];seen.add(o);for(let i=0;i<c.length;i++)for(const n of nb[c[i]])if(!seen.has(''+n)){seen.add(''+n);c.push(''+n)}
-    c.length>1?comps.push(c):solo.push(o)}
-  const boxes=[];
-  for(const c of comps){
-    const rk={},st={};const rank=o=>{if(rk[o]!=null)return rk[o];if(st[o])return -1;st[o]=1;let r=0;for(const p of up[o])r=Math.max(r,rank(p)+1);return rk[o]=r};
-    c.forEach(rank);const cols=[];c.forEach(o=>(cols[rk[o]]??=[]).push(o));const R=cols.filter(Boolean),ix={};
-    R.forEach(r=>r.forEach((o,i)=>ix[o]=i/r.length));
-    for(let k=0;k<6;k++)(k%2?[...R].reverse():R).forEach(r=>{const v={};r.forEach(o=>v[o]=nb[o].reduce((a,n)=>a+ix[n],0)/nb[o].length);r.sort((a,b)=>v[a]-v[b]).forEach((o,i)=>ix[o]=(i+.5)/r.length)});
-    const maxH=Math.max(500,Math.sqrt(c.reduce((a,o)=>a+(N[o].h+30)*(W+90),0))*.85);let x=0,bh=0;const lanes=[];
-    for(const r of R){let lane=[],h=0;for(const o of r){if(h&&h+N[o].h>maxH){lanes.push([lane,h]);lane=[];h=0}lane.push(o);h+=N[o].h+30}lanes.push([lane,h])}
-    bh=Math.max(...lanes.map(l=>l[1]));
-    for(const [lane,h] of lanes){let y=(bh-h)/2;for(const o of lane){N[o].x=x;N[o].y=y;y+=N[o].h+30}x+=W+90}
-    boxes.push({c,w:x-90,h:bh-30})}
-  for(const o of solo)boxes.push({c:[o],w:W,h:N[o].h});
-  boxes.sort((a,b)=>b.h-a.h);const lim=Math.max(...boxes.map(b=>b.w),Math.sqrt(boxes.reduce((a,b)=>a+(b.w+50)*(b.h+50),0))*1.3,0);
-  let x=0,y=0,rh=0;for(const b of boxes){if(x&&x+b.w>lim){x=0;y+=rh+50;rh=0}for(const o of b.c){N[o].x+=x;N[o].y+=y}x+=b.w+50;rh=Math.max(rh,b.h)}}
-function erSvg(M){
-  const {N,L}=M,r=sel&&N[sel]?reach(sel):null;
-  const head=o=>N[o].v?VC:!r?'#2b6390':o==sel?'#1c2733':r.del.has(+o)?'#b3261e':r.blk.has(+o)?'#5b3fa0':r.upd.has(+o)?'#8f5300':'#a9b4bf';
-  const py=(n,c)=>{const i=n.cols.findIndex(x=>x.n===c);return n.y+(i<0?HH/2:HH+i*RH+RH/2+2)};
-  let s='';
-  for(const l of L){const a=N[l.c],b=N[l.p],y1=py(a,l.cc),y2=py(b,l.pc);let x1,x2,d1,d2;
-    if(a===b||Math.abs(a.x-b.x)<W){x1=a.x+W;x2=b.x+W;d1=d2=50}else if(a.x>b.x){x1=a.x;x2=b.x+W;d1=-45;d2=45}else{x1=a.x+W;x2=b.x;d1=45;d2=-45}
-    const g=l.act==='?',vw=l.act==='v',c=g?'#7b8794':vw?VC:COL[l.act],sa=Math.sign(d1),sb=Math.sign(d2),bar=(x,y)=>`<path d="M${x} ${y-6}V${y+6}"/>`;
-    // child end: crow foot = many rows, bar = one (1:1). Parent end: two bars = parent required, bar and ring = may be empty
-    const ends=vw?`<circle cx="${x2}" cy="${y2}" r="2.5" fill="${c}"/>`:(l.uq?bar(x1+sa*8,y1):`<path d="M${x1} ${y1-6}L${x1+sa*10} ${y1}L${x1} ${y1+6}"/>`)+bar(x2+sb*7,y2)+(g?'':l.opt?`<circle cx="${x2+sb*14}" cy="${y2}" r="3.5" fill="#fff"/>`:bar(x2+sb*12,y2));
-    s+=`<g stroke="${c}" fill="none" stroke-width="1.6" opacity="${r&&l.p!=sel&&!r.del.has(+l.p)?.25:1}"><path ${g?'stroke-dasharray="5 4"':vw?'stroke-dasharray="2 3"':''} d="M${x1} ${y1}C${x1+d1} ${y1} ${x2+d2} ${y2} ${x2} ${y2}"/>${ends}</g>`}
-  for(const o in N){const n=N[o],t=T[o]||VW[o];
-    s+=`<g class="t" data-o="${o}" transform="translate(${n.x} ${n.y})"><title>${esc(tn(o))}${t.comment?' — '+esc(t.comment):''}</title><rect width="${W}" height="${n.h}" rx="4" fill="#fff" stroke="#a9b4bf"/><rect width="${W}" height="${HH}" rx="4" fill="${head(o)}"/><text class="tn" x="8" y="17">${esc(cut(tn(o),24))}</text><text class="tn" x="${W-8}" y="17" text-anchor="end" style="font-weight:400;font-size:11px">${n.v?(t.mat?'mat. görünüm':'görünüm'):nf(t.rows)}</text>`+
-    n.cols.map((c,i)=>`<text x="8" y="${HH+i*RH+15}"${c.pk?' style="font-weight:600"':''}>${c.pk?'◆ ':''}${esc(cut(c.n,20))}</text><text class="ty" x="${W-8}" y="${HH+i*RH+15}" text-anchor="end">${esc(cut(c.t.replace('character varying','varchar').replace('timestamp with time zone','timestamptz').replace('timestamp without time zone','timestamp'),13))}${c.nn?'':'?'}</text>`).join('')+'</g>'}
-  return s}
-function bounds(N){const v=Object.values(N);if(!v.length)return[0,0,100,100];const x=Math.min(...v.map(n=>n.x))-60,y=Math.min(...v.map(n=>n.y))-20;
-  return[x,y,Math.max(...v.map(n=>n.x+W))+60-x,Math.max(...v.map(n=>n.y+n.h))+20-y]}
-const VC='#2f7d7a',LGL=[['#b3261e','','Birlikte silinir'],['#c77700','','Bağı kopar'],['#5b3fa0','','Silmeyi engeller'],['#7b8794','5 4','Tahmini bağ'],[VC,'2 3','Görünüm okur']];
-const LGE=[['M0 6H26M26 0L16 6L26 12','Çok kayıt'],['M0 6H26M18 0V12','Tek kayıt (1:1)'],['M0 6H26M7 0V12M12 0V12','Ana kayıt zorunlu'],['M0 6H26M7 0V12','Ana kayıt boş olabilir',1]];
-const lgLine=([c,d])=>`<path d="M0 6H26" stroke="${c}"${d?` stroke-dasharray="${d}"`:''}/>`,lgEnd=([p,,o])=>`<path d="${p}" stroke="#18222c"/>${o?'<circle cx="14" cy="6" r="3.5" fill="#fff" stroke="#18222c"/>':''}`;
-const LGI=[...LGL.map(x=>[lgLine(x),x[2]]),...LGE.map(x=>[lgEnd(x),x[1]])],lgSym=g=>`<g fill="none" stroke-width="1.6">${g}</g>`;
-const LEG=`<div class="legend">${LGI.map(([g,t])=>`<span><svg width="26" height="12" aria-hidden="true">${lgSym(g)}</svg>${t}</span>`).join('')}</div>`;
-let M;
-function erView(){
-  if(!sel&&er.hops!==99){sel=hub();list()}er.focus=er.hops===99?0:sel;const sch=[...new Set(VT().map(t=>t.schema))].sort();
-  $('#main').innerHTML=`<div class="bar">${sch.length>1?`<select id="esc" aria-label="Şema">${opts([['','Tüm şemalar'],...sch.map(x=>[x,x])],er.schema)}</select>`:''}<span class="dim">Bağlı tablolar</span><div class="seg" id="eh">${[[1,'1 adım'],[2,'2 adım'],[3,'3 adım'],[99,'Tüm tablolar']].map(([k,l])=>`<button data-h="${k}" class="${k===er.hops?'on':''}">${l}</button>`).join('')}</div><span class="sp"></span>
-  <label><input type="checkbox" id="ec"${er.full?' checked':''}>Tüm kolonlar</label><label><input type="checkbox" id="eg"${er.g?' checked':''}>Tahmini bağlar</label>${q('FK yok ama kolon adı başka tabloyu gösteriyor.')}${S.views.length?`<label><input type="checkbox" id="ev"${er.v?' checked':''}>Görünümler</label>${q('View ve materialized view: okudukları tablolara noktalı çizgiyle bağlanır.')}`:''}</div>
-  <div id="erbox" class="card fill"><svg id="er"></svg>${LEG}<div id="zoom"><button data-z=".8" aria-label="Yaklaş">+</button><button data-z="1.25" aria-label="Uzaklaş">−</button><button data-z="0" aria-label="Sığdır" data-tip="Sığdır">⤢</button><button data-z="r" aria-label="Düzeni sıfırla" data-tip="Elle taşınan tabloları yerine koy">↺</button></div></div><div id="es2" class="card"></div>`;
-  $('#eh').onclick=e=>{if(e.target.dataset.h){er={...er,hops:+e.target.dataset.h,pos:{},vb:null};erView()}};
-  $('#ec').onchange=$('#eg').onchange=()=>{er={...er,full:$('#ec').checked,g:$('#eg').checked,v:!!$('#ev')?.checked,pos:{},vb:null};erView()};
-  if($('#ev'))$('#ev').onchange=$('#ec').onchange;
-  if($('#esc'))$('#esc').onchange=e=>{er={...er,schema:e.target.value,hops:99,pos:{},vb:null};erView()};
-  // whole-schema view: keep what was dragged while the app is open
-  const k=erKey();if(k){if(erMem.has(k))er.pos=erMem.get(k);else erMem.set(k,er.pos)}
-  M=erModel();draw();
-  const v=$('#er');let d;const pt=e=>new DOMPoint(e.clientX,e.clientY).matrixTransform(v.getScreenCTM().inverse());
-  const zoom=(k,x,y)=>{const b=er.vb;er.vb=[x-(x-b[0])*k,y-(y-b[1])*k,b[2]*k,b[3]*k];v.setAttribute('viewBox',er.vb.join(' '))};
-  $('#zoom').onclick=e=>{const z=e.target.dataset.z;if(z==='0'){er.vb=null;draw()}else if(z==='r'){er.pos={};if(erKey())erMem.set(erKey(),er.pos);er.vb=null;M=erModel();draw()}else if(z){const b=er.vb;zoom(+z,b[0]+b[2]/2,b[1]+b[3]/2)}};
-  v.onpointerdown=e=>{const g=e.target.closest('.t');d={g:g&&M.N[g.dataset.o],p:pt(e),sx:e.clientX,sy:e.clientY,mv:0};v.setPointerCapture(e.pointerId)};
-  v.onpointermove=e=>{if(!d)return;if(!d.mv&&Math.hypot(e.clientX-d.sx,e.clientY-d.sy)<4)return;d.mv=1;const p=pt(e),dx=p.x-d.p.x,dy=p.y-d.p.y;
-    if(d.g){d.g.x+=dx;d.g.y+=dy;er.pos[d.g.o]={x:d.g.x,y:d.g.y};d.p=p;draw()}else{er.vb[0]-=dx;er.vb[1]-=dy;v.setAttribute('viewBox',er.vb.join(' '))}};
-  v.onpointerup=()=>{const x=d;d=null;if(!x||x.mv||x.g?.v)return;if(er.hops===99){sel=x.g&&x.g.o!=sel?+x.g.o:0;list();draw()}else if(x.g&&x.g.o!=sel)pick(x.g.o)};
-  v.addEventListener('wheel',e=>{e.preventDefault();const p=pt(e);zoom(e.deltaY>0?1.15:1/1.15,p.x,p.y)},{passive:false})}
-const erKey=()=>er.hops===99?[er.schema,er.full,er.g,er.v,tapu].join('|'):'';
-// diagram as a file: SVG as is, PNG drawn from it
-function erFile(){const b=bounds(M.N),w=Math.max(b[2],820),h=b[3]+44;let x=0;
-  const leg=LGI.map(([g,t])=>{const o=`<g transform="translate(${x} 0)">${lgSym(g)}<text x="32" y="10">${t}</text></g>`;x+=t.length*6.6+50;return o}).join('');
-  return`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${b[0]} ${b[1]} ${w} ${h}" width="${Math.ceil(w)}" height="${Math.ceil(h)}"><style>text{font:12px "Segoe UI",Arial,sans-serif;fill:#18222c}.tn{font-weight:600;fill:#fff}.ty{fill:#5a6775;font-size:11px}</style><rect x="${b[0]}" y="${b[1]}" width="${w}" height="${h}" fill="#fff"/>${erSvg(M)}<g transform="translate(${b[0]+20} ${b[1]+b[3]+16})">${leg}</g></svg>`}
-const erName=()=>`${S.db}-diyagram${er.schema?'-'+er.schema:''}${er.focus?'-'+T[er.focus].name:''}`.replace(/[^\w.-]/g,'_');
-function erPng(){const img=new Image();
-  img.onload=()=>{const w=img.width,h=img.height,k=Math.min(2,16000/Math.max(w,h),Math.sqrt(1.2e8/(w*h))),c=document.createElement('canvas');c.width=w*k;c.height=h*k;
-    const x=c.getContext('2d');x.scale(k,k);x.drawImage(img,0,0,w,h);c.toBlob(b=>b?save(b,erName()+'.png'):msg('PNG oluşmadı',1))};
-  img.onerror=()=>msg('PNG oluşmadı',1);img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(erFile())}
-function draw(){
-  const v=$('#er');if(!er.vb){const b=bounds(M.N),r=v.getBoundingClientRect(),h=Math.max(r.height-40,50),s=Math.min(r.width/b[2],h/b[3],1.25)||1,w=r.width/s;er.vb=[b[0]+b[2]/2-w/2,b[1]+b[3]/2-h/s/2,w,r.height/s]}
-  v.setAttribute('viewBox',er.vb.join(' '));v.innerHTML=erSvg(M);const e=$('#es2');e.hidden=!sel;if(!sel)return;
-  const r=reach(sel),n=tkN(new Set([...r.del.keys(),...r.upd,...r.blk])),g=(c,x,l)=>x?`<span class="tag ${c}">${x} ${l}</span>`:'';
-  e.innerHTML=`<span><b>${esc(tn(sel))}</b> kaydı silinirse</span>${g('delete',r.del.size,'tablo birlikte silinir')}${g('update',r.upd.size,'tabloda bağ kopar')}${g('block',r.blk.size,'tablo engelleyebilir')}${r.del.size+r.upd.size+r.blk.size?'':'<span class="tag okb">etkilenen tablo yok</span>'}${n?`<span class="dim">${n} tanesi gizli tapu</span>`:''}<span style="flex:1"></span><button id="go">Kayıtlarını aç</button>`;
-  $('#go').onclick=()=>show('imp')}
-
-/* ---- delete impact ---- */
-function impOpen(){if(im.t!==sel)im=newIm(sel);im.t&&!im.rows?fetchRows():impView()}
-function impView(){
-  const m=$('#main');if(!im.t){m.innerHTML='<p class="empty">Soldan bir tablo seç</p>';return}
-  if(im.res){m.innerHTML=`<div class="bar"><button id="ib">← Kayıtlara dön</button><span class="sp"></span><span id="sq">${im.res.selected&&!im.res.truncated?(im.sc?'<button id="s1">Geri alma SQL</button><button id="s2">Silme SQL</button>'+q('Önce geri alma dosyasını sakla. Silme dosyası ROLLBACK ile biter, sen COMMIT yazmadan silmez.'):'<button id="sc">SQL hazırla</button>'):''}</span></div><div id="doc" class="card pad">${impHtml(im.res)}</div>`;
-    $('#ib').onclick=()=>{im.res=null;im.sc=null;impView()};if($('#shw'))$('#shw').onclick=()=>$('#tapu').click();
-    if($('#sc'))$('#sc').onclick=run(async()=>{const me=im;me.sc=await api('script',{table:im.t,...im.req});if(im===me)impView()});
-    const n=T[im.t].name.replace(/[^\w.-]/g,'_');if($('#s1')){$('#sq').className='bar';$('#sq').style.margin=0;$('#s1').onclick=()=>save(new Blob([im.sc.undo]),`geri-al-${n}.sql`);$('#s2').onclick=()=>save(new Blob([im.sc.delete]),`sil-${n}.sql`)}return}
-  m.innerHTML=`<form class="bar" id="if"><h2>${esc(tn(im.t))}</h2><span class="sp"></span><input id="iq" type="search" placeholder="Kayıtlarda ara" aria-label="Kayıtlarda ara" value="${esc(im.q)}"><button type="button" id="ic">Filtre ekle</button><button>Getir</button></form>
-  ${im.conds.map((c,i)=>`<div class="bar" data-c="${i}"><select data-k="col" aria-label="Kolon">${opts(T[im.t].cols.map(x=>[x.n,x.n]),c.col)}</select><select data-k="op" aria-label="Karşılaştırma">${opts(OPS,c.op)}</select><input data-k="val" aria-label="Değer" placeholder="Değer" value="${esc(c.val)}"${c.op.endsWith('null')?' hidden':''}><button class="txt" data-x="1">Kaldır</button></div>`).join('')}
-  <div id="grid" class="card fill"></div><div id="act"></div>`;
-  $('#if').onsubmit=e=>{e.preventDefault();im.q=$('#iq').value;im.pick=[];fetchRows()};
-  $('#ic').onclick=()=>{im.q=$('#iq').value;im.conds.push({col:T[im.t].cols[0]?.n,op:'=',val:''});impView()};
-  for(const d of $$('[data-c]')){const c=im.conds[d.dataset.c];d.oninput=e=>{const k=e.target.dataset.k;if(k)c[k]=e.target.value;if(k==='op')d.querySelector('input').hidden=c.op.endsWith('null')};d.onkeydown=e=>{if(e.key==='Enter'&&e.target.dataset.k==='val')$('#if').requestSubmit()};d.querySelector('[data-x]').onclick=()=>{im.conds.splice(d.dataset.c,1);impView()}}
-  grid()}
-function grid(){const g=$('#grid'),r=im.rows;if(!r){g.innerHTML='<p class="dim pad">Yükleniyor…</p>';return}
-  const on=x=>im.keys.has(JSON.stringify(x.key));
-  g.innerHTML=r.error?`<p class="pad">${esc(r.error)}</p>`:r.rows.length?`<table><thead><tr><th style="width:1%"></th>${r.cols.map(c=>`<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${r.rows.map((x,i)=>`<tr data-i="${i}" class="${on(x)?'on':''}"><td><input type="checkbox" aria-label="Satır ${i+1}"${on(x)?' checked':''}></td>${x.v.map(v=>`<td>${v==null?'<span class="dim">–</span>':esc(v)}</td>`).join('')}</tr>`).join('')}</tbody></table>`:'<p class="dim pad">Kayıt yok</p>';
-  g.onclick=e=>{const t=e.target.closest('tr[data-i]');if(!t)return;const v=r.rows[t.dataset.i].key,k=JSON.stringify(v),o=!im.keys.has(k);o?im.keys.set(k,v):im.keys.delete(k);t.className=o?'on':'';t.querySelector('input').checked=o;act()};act()}
-function act(){const n=im.keys.size,r=im.rows;
-  $('#act').innerHTML=`<button class="go" id="ig"${n?'':' disabled'}>Silersem ne olur?</button><span class="dim">${n?`${n} kayıt seçili`:'Kayıt seç'}</span><span style="flex:1"></span>${im.conds.length?'<button id="ia">Filtreye uyan tümünü silersem?</button>':''}<span class="dim">${r.rows?.length>99?'İlk 100 kayıt':''}</span>`;
-  $('#ig').onclick=()=>impact({keys:[...im.keys.values()]},[...im.keys.values()].map(k=>keyText(r.pk,k)).join(' | '));
-  if($('#ia'))$('#ia').onclick=()=>impact({conds:im.conds.map(c=>({...c}))},im.conds.map(c=>`${c.col} ${OPS.find(o=>o[0]===c.op)[1]} ${c.op.endsWith('null')?'':c.val}`).join(' ve '))}
-async function fetchRows(){const me=im;me.keys=new Map;me.res=me.rows=null;if(tab==='imp')impView();let r;
-  try{r=await api('rows',{table:me.t,conds:me.conds,keys:me.pick,search:me.q})}catch(e){r={error:e.message,rows:[],cols:[],pk:[]}}
-  if(im===me){me.rows=r;if(tab==='imp'&&!me.res)impView()}}
-const impact=run(async(x,label)=>{const me=im,r=await api('impact',{table:me.t,...x});if(im!==me)return;Object.assign(im,{req:x,label,res:r,sc:null});if(tab==='imp')impView()});
-function impHtml(r){
-  if(!r.selected)return'<p>Seçime uyan kayıt yok</p>';
-  const pl=r.truncated?'en az ':'',used=new Set,rk={block:0,manual:1,delete:2,update:3};
-  const branch=o=>{const es=r.edges.filter(e=>e.from===o&&vis(e.to)&&!used.has(e)).sort((a,b)=>rk[a.status]-rk[b.status]);es.forEach(e=>used.add(e));
-    return es.length?`<ul>${es.map(e=>`<li><details><summary><b>${esc(tn(e.to))}</b> &nbsp;${pl}${nf(e.count)} kayıt &nbsp;<span class="tag ${e.status}" data-tip="${esc(`${e.on.join(', ')}: ON DELETE ${ACT[e.act]}`)}">${ST[e.status]}</span></summary><div class="scroll">${tbl(e.cols,e.rows)}${e.count>e.rows.length?`<p class="dim">İlk ${e.rows.length} kayıt</p>`:''}</div></details>${branch(e.to)}</li>`).join('')}</ul>`:''};
-  const none=!r.deleted&&!r.updated,v={ok:[r.deleted?'delete':r.updated?'update':'okb','Silinebilir',none?'Bağlı kayıt yok':`${[r.deleted&&nf(r.deleted)+' bağlı kayıt da silinir',r.updated&&nf(r.updated)+' kaydın bağı kopar'].filter(Boolean).join(', ')}`],blocked:['block','Silinemez',`Önce ${pl}${nf(r.manual||'bazı')} bağlı kayıt silinmeli`],unknown:['update','Sonuç eksik','Çok fazla bağlı kayıt var, seçimi daralt']}[r.verdict];
-  const tree=branch(r.root),hid=r.edges.filter(e=>!used.has(e));
-  return`<h2>${esc(tn(r.root))}: ${pl}${nf(r.selected)} kayıt</h2><p class="dim">${esc(cut(im.label,300))}</p><div class="verdict ${v[0]}">${v[1]}<small>${v[2]}</small></div>
-  <div class="sum"><span><b>${pl}${nf(r.deleted)}</b>birlikte silinir</span><span><b>${pl}${nf(r.updated)}</b>bağı kopar</span><span><b>${pl}${nf(r.manual)}</b>önce silinmeli</span></div>
-  ${hid.length?`<p><span class="tag block">Gizli tapu</span> ${[...new Set(hid.map(e=>tn(e.to)))].map(esc).join(', ')}: ${pl}${nf(hid.reduce((a,e)=>a+e.count,0))} bağ daha, sayılara dahil${hid.some(e=>e.status==='block')?', <b>silmeyi engelleyen var</b>':''} <button class="txt noprint" id="shw">Göster</button></p>`:''}
-  ${r.triggers.length?`<p><span class="tag update">Tetikleyici</span> ${r.triggers.map(esc).join('; ')} ${q('Silme sırasında çalışır. Yaptığı iş bu hesaba girmez.')}</p>`:''}${tree?`<h3>Bağlı kayıtlar</h3><div class="tree-wrap">${tree.replace('<ul>','<ul class="tree">')}</div>`:''}`}
-
-/* ---- risk ---- */
-function riskView(){
-  const rs=VT().map(t=>({t,...reach(t.oid)})).filter(r=>r.del.size+r.blk.size+r.upd.size).sort((a,b)=>b.del.size-a.del.size||b.blk.size-a.blk.size||b.upd.size-a.upd.size);
-  const names=x=>{x=[...x];const n=tkN(x),v=x.filter(vis).map(tn);return v.length||n?`${esc(v.slice(0,4).join(', '))}${v.length>4?` <span class="dim" data-more tabindex="0" data-tip="${esc(v.slice(4).join(', '))}">+${v.length-4}</span>`:''}${n?` <span class="dim">+${n} tapu</span>`:''}`:'<span class="dim">–</span>'};
-  $('#main').innerHTML=rs.length?`<div id="doc" class="card"><table><thead><tr><th>Tablo</th><th>Risk</th><th>Birlikte silinir</th><th>Bağı kopar</th><th>Engelleyebilir</th></tr></thead><tbody>${rs.map(r=>{const n=r.del.size,l=n>2||r.depth>1?['delete','Yüksek']:n?['update','Orta']:['okb','Düşük'];
-  return`<tr class="lk" data-o="${r.t.oid}"><td><b>${esc(tn(r.t.oid))}</b></td><td><span class="tag ${l[0]}">${l[1]}</span></td><td>${names(r.del.keys())}</td><td>${names(r.upd)}</td><td>${names(r.blk)}</td></tr>`}).join('')}</tbody></table></div>`:'<p class="empty">Birbirine bağlı tablo yok</p>';
-  $('#main').onclick=e=>{const t=e.target.closest('tr.lk');if(t&&tab==='risk'){sel=+t.dataset.o;er={...er,hops:1,pos:{},vb:null};show('er')}}}
-
-/* ---- dashboard: counters and sizes as charts ---- */
-const SER=['#257de0','#f47230','#00b894'];// categorical, in this order; checked for colour blindness
-const B=n=>{if(n==null)return'?';const u=['B','kB','MB','GB','TB'];let i=0;while(n>=1024&&i<4){n/=1024;i++}return(i?n.toLocaleString('tr-TR',{maximumFractionDigits:n<10?1:0}):n)+' '+u[i]};
-const P=v=>'%'+v.toLocaleString('tr-TR',{maximumFractionDigits:1}),pct=(a,b)=>b?100*a/b:0;
-const keysLeg=k=>k.length>1?`<div class="legend">${k.map((n,i)=>`<span><svg width="12" height="12" aria-hidden="true"><rect width="12" height="12" rx="3" fill="${SER[i]}"/></svg>${n}</span>`).join('')}</div>`:'';
-// horizontal bars, parts stacked; total written at the end (the light colours need the text)
-function hbar(rows,keys,fmt,tot=r=>fmt(r.v.reduce((a,b)=>a+b,0))){
-  if(!rows.length)return'<p class="dim">Veri yok</p>';
-  const W=560,LW=180,RH=24,ends=rows.map(tot),max=Math.max(...rows.map(r=>r.v.reduce((a,b)=>a+b,0)),1e-9),sc=(W-LW-12-Math.max(...ends.map(e=>e.length))*7)/max;let y=0,s='';
-  for(const[j,r]of rows.entries()){let x=LW;
-    s+=`<g${T[r.o]?` class="lk" data-o="${r.o}"`:''}><text x="${LW-8}" y="${y+16}" text-anchor="end">${esc(cut(r.label,28))}</text>`;
-    r.v.forEach((v,i)=>{const w=v*sc;if(w<=0)return;s+=`<rect x="${x}" y="${y+4}" width="${Math.max(w-2,1.5)}" height="${RH-8}" rx="3" fill="${SER[i]}" data-tip="${esc(r.label)} · ${esc(keys[i])}: ${esc(fmt(v))}"/>`;x+=w});
-    s+=`<text x="${x+6}" y="${y+16}" class="ty">${esc(ends[j])}</text></g>`;y+=RH}
-  return`<svg class="viz" viewBox="0 0 ${W} ${y}" width="100%" role="img">${s}</svg>${keysLeg(keys)}`}
-// one gauge with a worded state, never colour alone
-const LV=[['okb','İyi','var(--ok)'],['update','Dikkat','var(--upd)'],['delete','Kötü','var(--del)']];
-const meter=(l,v,txt,lv,tip)=>`<div class="meter"><div class="mh"><span>${l} ${q(tip)}</span><b>${txt}</b><span class="tag ${LV[lv][0]}">${LV[lv][1]}</span></div><div class="mt"><i style="width:${Math.max(1,Math.min(100,v))}%;background:${LV[lv][2]}"></i></div></div>`;
-const hi=(v,a,b)=>v>=a?0:v>=b?1:2,lo=(v,a,b)=>v<a?0:v<b?1:2;
-async function dashView(){
-  $('#main').innerHTML='<div id="doc"><p class="dim">Yükleniyor…</p></div>';const d=$('#doc'),s=S;
-  d.onclick=e=>{const g=e.target.closest('g[data-o]');if(g){sel=+g.dataset.o;show('dict')}};
-  try{const[st,h]=await Promise.all([api('stats'),H||api('health')]);if(S!==s||!d.isConnected)return;H=h;d.innerHTML=dashHtml(st)}catch(e){if(d.isConnected)d.innerHTML=`<p>${esc(e.message)}</p>`}}
-function dashHtml(st){
-  const db=st.db,sum=(a,f)=>a.reduce((x,y)=>x+(f(y)||0),0),ts=st.tables.filter(t=>T[t.oid]?vis(t.oid):tapu||!/^tk_/i.test(t.rel)),top=(a,f,n=12)=>[...a].sort((x,y)=>f(y)-f(x)).filter(x=>f(x)>0).slice(0,n);
-  const io=db.hit+db.read,hit=pct(db.hit,io),con=pct(db.conns,db.maxconn),xid=pct(db.xid,2**31),rb=pct(db.rollback,db.commit+db.rollback),un=pct(st.idx.unused,st.idx.all);
-  const tabs=VT(),cols=tabs.flatMap(t=>t.cols),linked=new Set(S.fks.flatMap(f=>[f.child,f.parent])),noPk=H.no_pk.filter(x=>tapu||!tkText(x.table)).length;
-  const qa=[['Açıklaması olan tablo',pct(tabs.filter(t=>t.comment).length,tabs.length),'COMMENT ON TABLE ile yazılır. Sözlük ve PDF bunu gösterir.'],['Açıklaması olan kolon',pct(cols.filter(c=>c.c).length,cols.length),''],
-    ['Anahtarı olan tablo',pct(tabs.length-noPk,tabs.length),'Anahtarsız tabloda tek kayıt güvenle seçilemez.'],['İndeksi olan FK',pct(S.fks.length-H.fk_noindex.length,S.fks.length),'İndeksi olmayan FK, ana kayıt silinirken tabloyu baştan sona tarar.']];
-  const tile=(l,v)=>`<div class="tile"><span>${l}</span><b>${v}</b></div>`,row=(t,v)=>({o:t.oid,label:t.schema==='public'?t.rel:t.name,v});
-  const sch=Object.entries(ts.reduce((a,t)=>(a[t.schema]=(a[t.schema]||0)+t.data+t.toast+t.index,a),{}));
-  const box=(h,n,b)=>`<section class="box"><h3>${h}</h3><p class="dim">${n}</p>${b}</section>`;
-  return`<div class="tiles">${tile('Veritabanı',B(db.size))}${tile('Tablo',nf(tabs.length))}${tile('Kayıt ~',nf(sum(ts,t=>t.live)))}${tile('Veri',B(sum(ts,t=>t.data+t.toast)))}${tile('İndeks',B(sum(ts,t=>t.index)))}${tile('Görünüm',nf(S.views.length))}${tile('FK bağı',nf(S.fks.length))}</div>
-  <div class="dash">
-  ${box('Sağlık','Sunucu sayaçlarından.',
-    meter('Bellekten okuma',hit,io?P(hit):'–',io<1000?0:hi(hit,99,95),'%99 altıysa RAM ya da indeks az olabilir.')+
-    meter('Bağlantı kullanımı',con,`${nf(db.conns)} / ${nf(db.maxconn)}`,lo(con,70,90),'max_connections dolunca yeni bağlantı reddedilir.')+
-    meter('İşlem numarası yaşı',xid,P(xid),lo(xid,25,50),'%100 olursa sunucu yazmayı durdurur. VACUUM FREEZE düşürür.')+
-    meter('Geri alınan işlem',rb,P(rb),lo(rb,5,20),'Rollback payı. Yüksekse uygulama hata alıyor olabilir.')+
-    meter('Kullanılmayan indeks',un,`${B(st.idx.unused)} / ${B(st.idx.all)}`,lo(un,10,30),'Hiç okunmamış indeksler. Yer kaplar, yazmayı yavaşlatır. Liste: Denetim › Yapı.'))}
-  ${box('Yapı kalitesi','Belgelenmiş ve güvenli yapı payı.',qa.map(([l,v,t])=>meter(l,v,P(v),hi(v,90,50),t)).join('')+`<p class="dim" style="margin-top:10px">${nf(tabs.filter(t=>!linked.has(t.oid)).length)} tablonun hiç FK bağı yok, ${nf(VG().length)} tahmini bağ var.</p>`)}
-  ${box('En büyük tablolar','Disk boyutu. Toast: büyük metin ve ikili alanlar.',hbar(top(ts,t=>t.data+t.toast+t.index).map(t=>row(t,[t.data,t.index,t.toast])),['Veri','İndeks','Toast'],B))}
-  ${box('Okuma şekli','Tam taramada en çok satır okunan tablolar. Tam tarama payı yüksekse indeks eksik olabilir.',hbar(top(ts,t=>t.seqrows,10).map(t=>({...row(t,[pct(t.idx,t.seq+t.idx),pct(t.seq,t.seq+t.idx)]),n:t.seqrows})),['İndeksle','Tam tarama'],P,r=>`${P(r.v[1])} tam · ${nf(r.n)} satır`))}
-  ${box('Ölü kayıt oranı','Silinen ve güncellenen kaydın kalıntısı. VACUUM temizler.',hbar(top(ts.filter(t=>t.dead>0),t=>pct(t.dead,t.live+t.dead),10).map(t=>row(t,[pct(t.dead,t.live+t.dead)])),['Ölü %'],P,r=>P(r.v[0])))}
-  ${box('Yazma yoğunluğu','Eklenen, güncellenen, silinen kayıt sayısı.',hbar(top(ts,t=>t.ins+t.upd+t.del,10).map(t=>row(t,[t.ins,t.upd,t.del])),['Ekleme','Güncelleme','Silme'],nf))}
-  ${sch.length>1?box('Şemalara göre boyut','Veri, indeks ve toast toplamı.',hbar(sch.sort((a,b)=>b[1]-a[1]).map(([k,v])=>({label:k,v:[v]})),['Boyut'],B)):''}
-  </div><p class="dim" style="margin-top:12px">Sayaçlar ${db.reset?esc(db.reset)+' tarihinden':'sunucu açıldığından'} beri. Kayıt sayıları tahminidir (ANALYZE).</p>`}
-
-/* ---- dictionary ---- */
-function dictOne(t){const out=S.fks.filter(f=>f.child===t.oid),inn=S.fks.filter(f=>f.parent===t.oid&&vis(f.child));
-  return`<section><h2>${esc(tn(t.oid))}</h2><p class="dim">${t.rows==null?'':nf(t.rows)+' kayıt · '}${esc(t.size??'kilitli')}${t.comment?' · '+esc(t.comment):''}</p>
-  <table><thead><tr><th style="width:24%">Kolon</th><th style="width:20%">Tip</th><th style="width:9%">Zorunlu</th><th style="width:20%">Varsayılan</th><th>Bağlı olduğu</th></tr></thead><tbody>${t.cols.map(c=>`<tr><td>${c.pk?`<b>${esc(c.n)}</b> <span class="tag off">anahtar</span>`:esc(c.n)}${c.c?`<br><span class="dim">${esc(c.c)}</span>`:''}</td><td>${esc(c.t)}</td><td>${c.nn?'Evet':''}</td><td><code>${esc(c.d)}</code></td><td>${out.filter(f=>f.cc.includes(c.n)).map(f=>`${esc(tn(f.parent))}.${esc(f.pc[f.cc.indexOf(c.n)])}`).join('<br>')}</td></tr>`).join('')}</tbody></table>
-  ${inn.length?`<h3>Bu tabloya bağlı olanlar</h3><p>${[...new Set(inn.map(f=>tn(f.child)))].map(esc).join(', ')}</p>`:''}</section>`}
-function dictView(){
-  $('#main').innerHTML=`<div id="doc" class="card${sel?' pad':''}">${sel?dictOne(T[sel]):`<table><thead><tr><th>Tablo</th><th class="num">Kayıt</th><th class="num">Boyut</th><th class="num">Kolon</th><th>Açıklama</th></tr></thead><tbody>${VT().map(t=>`<tr class="lk" data-d="${t.oid}"><td><b>${esc(tn(t.oid))}</b></td><td class="num">${nf(t.rows)}</td><td class="num">${esc(t.size??'kilitli')}</td><td class="num">${t.cols.length}</td><td>${esc(t.comment)}</td></tr>`).join('')}</tbody></table>`}</div>`;
-  for(const r of $$('tr[data-d]'))r.onclick=()=>pick(r.dataset.d)}
-
-/* ---- live ---- */
-let liveT;
-function liveView(){
-  $('#main').innerHTML='<div id="doc"><p class="dim">Yükleniyor…</p></div>';const d=$('#doc');
-  const tick=async()=>{try{const r=await api('reports',{group:'canli'});if(!d.isConnected)return;d.innerHTML=r.map(x=>chk({...noTk(x),open:true,sev:'delete'})).join('')}catch(e){if(!d.isConnected)return;d.innerHTML=`<p>${esc(e.message)}</p>`}
-    clearTimeout(liveT);liveT=setTimeout(()=>d.isConnected&&tick(),5000)};tick()}
-
-/* ---- audit ---- */
-const RG={yapi:'Yapı',perf:'Performans',bakim:'Bakım',guv:'Güvenlik',gis:'Harita',ayar:'Ayarlar'};let rg='yapi';
-const HT=[['fk_noindex','İndeksi olmayan bağlar','Ana kayıt silinince tablo baştan sona taranır.'],['seq','Dolmaya yakın sayaçlar','Dolunca yeni kayıt eklenemez.'],['invalid','Doğrulanmamış kural, bozuk indeks','Eski kayıtlar kurala uymuyor olabilir.'],
-  ['no_pk','Anahtarı olmayan tablolar','Tek kayıt güvenle seçilemez.'],['dup','Yinelenen indeksler','Yer kaplar, yazmayı yavaşlatır.'],['unused','Kullanılmayan indeksler','Son sayaç sıfırlamasından beri okunmadı. Yedek sunucu varsa orada da bak.']];
-let gis;
-async function repView(){
-  $('#main').innerHTML=`<div class="bar"><div class="seg" id="rs">${Object.entries(RG).map(([k,l])=>`<button data-g="${k}" class="${k===rg?'on':''}">${l}</button>`).join('')}</div></div><div id="doc"><p class="dim">Yükleniyor…</p></div>`;
-  $('#rs').onclick=e=>{if(e.target.dataset.g){rg=e.target.dataset.g;repView()}};const d=$('#doc'),g=rg,s=S;
-  if(g==='ayar')return tuneView(d);
-  try{let l;if(g==='yapi'){const h=H||await api('health');if(S!==s)return;H=h;
-      l=HT.map(([k,title,note])=>({title,note,cols:['Tablo','Ayrıntı','SQL'],rows:H[k].map(x=>[x.table,x.info,x.sql])}));
-      l.push({title:'FK tanımı eksik olabilecek bağlar',note:'Kolon adından tahmin. Yetim: gösterdiği ana kayıt yok.',cols:['Tablo','Kolon','Olası ana tablo','Yetim kayıt'],top:'<p class="noprint"><button id="orp">Yetimleri say</button></p>',rows:VG().map(x=>[tn(x.child),x.col,`${tn(x.parent)}.${x.pcol}`,x.res])})}
-    else l=await api('reports',{group:g});
-    if(g==='gis'){gis=VT().flatMap(t=>t.cols.filter(c=>/(^|\.)geometry/.test(c.t)).map(c=>({t,c,r:[]})));l.push({title:'Bozuk geometri denetimi',note:'Her kaydı okur, büyük tabloda sürer.',info:true,grid:true,open:true,cols:['Tablo','Kolon','Bozuk','Boş','SRID','Toplam'],top:'<p class="noprint"><button id="gv">Denetle</button></p>',rows:gis.map(x=>[tn(x.t.oid),x.c.n,...Array(4).fill(null)])})}
-    if(!d.isConnected)return;d.innerHTML=chks(l.map(noTk));if($('#gv'))$('#gv').onclick=gisRun;if($('#orp'))$('#orp').onclick=orpRun}catch(e){if(d.isConnected)d.innerHTML=`<p>${esc(e.message)}</p>`}}
-async function orpRun(){const gs=guess;$('#orp').disabled=true;opened['FK tanımı eksik olabilecek bağlar']=true;for(const g of VG()){try{const r=await api('orphans',{child:g.child,col:g.col,parent:g.parent,pcol:g.pcol});g.res=`${nf(r.orphans)} / ${nf(r.total)}`}catch(e){g.res=e.message}if(gs!==guess)return}if(tab==='rep'&&rg==='yapi')repView()}
-async function gisRun(){const b=$('#gv');b.disabled=true;const rows=[...b.closest('.in').querySelectorAll('tbody tr')],gs=gis;for(const[i,g]of gs.entries()){if(!b.isConnected)return;let r;try{r=await api('geo',{table:g.t.oid,col:g.c.n})}catch(e){r=[e.message,'','','']}
-  r.forEach((v,j)=>rows[i].cells[j+2].textContent=v??'–')}b.disabled=false}
-let hw=JSON.parse(localStorage.hw||'{"ram":16,"cpu":8,"con":100,"ssd":"1"}');
-function tuneView(d){
-  d.innerHTML=`<form class="card pad bar noprint" id="tf"><label>RAM (GB) <input name="ram" type="number" min="1" value="${esc(hw.ram)}" style="width:80px"></label><label>Çekirdek <input name="cpu" type="number" min="1" value="${esc(hw.cpu)}" style="width:80px"></label><label>Bağlantı <input name="con" type="number" min="5" value="${esc(hw.con)}" style="width:90px"></label><select name="ssd" aria-label="Disk">${opts([['1','SSD'],['0','HDD']],hw.ssd)}</select><button class="go">Öneri ver</button>${q('PostgreSQL sunucusunun donanımını yaz. Sonuç başlangıç değeridir, önce deneme sunucusunda dene.')}</form><div id="tr" class="card" hidden></div>`;
-  $('#tf').onsubmit=run(async e=>{e.preventDefault();hw=Object.fromEntries(new FormData(e.target));localStorage.hw=JSON.stringify(hw);const mb=hw.ram*1024,cpu=+hw.cpu,sb=mb/4,g=Math.min(4,Math.ceil(cpu/2)),M2=v=>Math.round(v)+'MB';
-    const want={max_connections:hw.con,shared_buffers:M2(sb),effective_cache_size:M2(mb*.75),maintenance_work_mem:M2(Math.min(2047,mb/16)),work_mem:M2(Math.max(4,(mb-sb)/(hw.con*3)/Math.max(1,g/2))),wal_buffers:'16MB',min_wal_size:'1GB',max_wal_size:'4GB',checkpoint_completion_target:'0.9',random_page_cost:hw.ssd==='1'?'1.1':'4',max_worker_processes:''+Math.max(8,cpu),max_parallel_workers:''+cpu,max_parallel_workers_per_gather:''+g};
-    const r=(await api('reports',{group:'ayar'}))[0],now=Object.fromEntries(r.rows.map(x=>[x[0],x]));if(!$('#tr'))return;$('#tr').hidden=false;
-    $('#tr').innerHTML=tbl(['Ayar','Şimdi','Öneri','Yeniden başlatma','SQL'],Object.entries(want).map(([k,v])=>[k,now[k]?.[1],v,now[k]?.[2]==='postmaster'?'gerekir':'gerekmez',`ALTER SYSTEM SET ${k} = '${v}';`]))})}
-
-/* ---- find a value in all tables ---- */
-let fd={q:'',html:'',hits:[],id:0,on:false};
-function findView(){
-  $('#main').innerHTML=`<form class="bar" id="ff"><input id="fq" type="search" style="flex:1;max-width:520px;font-size:16px;padding:10px 14px" placeholder="Ad, belge no, e-posta…" aria-label="Aranacak değer" value="${esc(fd.q)}"><button class="go" id="fb" style="padding:10px 20px">${fd.on?'Durdur':'Ara'}</button><span id="fp" class="dim"></span></form><div id="doc">${fd.html}</div>`;
-  if(!fd.on)$('#fq').focus();
-  $('#doc').onclick=e=>{const b=e.target.closest('button[data-h]');if(!b)return;const h=fd.hits[b.dataset.h];sel=h.t;im=newIm(h.t,[h.k]);show('imp')};
-  $('#ff').onsubmit=async e=>{e.preventDefault();const me=++fd.id;if(fd.on){fd.on=false;$('#fb').textContent='Ara';$('#fp').textContent='Durduruldu';return}
-    const x=$('#fq').value.trim();if(!x)return;fd={...fd,q:x,html:'',hits:[],on:true};$('#doc').innerHTML='';$('#fb').textContent='Durdur';const ts=VT(),lo=x.toLowerCase();let n=0;const bad=[];
-    const put=h=>{fd.html+=h;if(tab==='find')$('#doc').innerHTML=fd.html};
-    for(const[i,t]of ts.entries()){if(me!==fd.id)return;if($('#fp'))$('#fp').innerHTML=`<progress max="${ts.length}" value="${i}"></progress>`;
-      try{const r=await api('rows',{table:t.oid,search:x});if(me!==fd.id)return;if(!r.rows.length)continue;n++;
-        put(`<div class="chk"><div class="row"><span class="tag off">${r.rows.length>99?'100+':r.rows.length}</span><span class="t">${esc(tn(t.oid))}</span></div><div class="in"><table><tbody>${r.rows.slice(0,5).map(y=>{fd.hits.push({t:t.oid,k:y.key});return`<tr><td style="width:26%" class="dim">${esc(keyText(r.pk,y.key))}</td><td>${r.cols.map((c,j)=>y.v[j]?.toLowerCase().includes(lo)?`<span class="dim">${esc(c)}:</span> ${esc(y.v[j])}`:'').filter(Boolean).join(' · ')||'<span class="dim">uzun metnin içinde</span>'}</td><td class="noprint" style="width:90px"><button class="txt" data-h="${fd.hits.length-1}">Kaydı aç</button></td></tr>`}).join('')}</tbody></table></div></div>`)}
-      catch(y){if(me!==fd.id)return;bad.push(`${tn(t.oid)}: ${y.message}`)}}
-    fd.on=false;put(`<p class="dim">${ts.length-bad.length} tablo arandı, ${n} tabloda bulundu${bad.length?` · <span data-tip="${esc(bad.slice(0,8).join(' | '))}" tabindex="0"><u>${bad.length} tablo aranamadı</u></span>`:''}</p>`);if(tab==='find'){$('#fb').textContent='Ara';$('#fp').textContent=''}}}
-
-/* ---- compare structure: other DB or saved file ---- */
-let cm='';
-function cmpView(){
-  const o=S.dbs.filter(d=>d!==S.db);
-  $('#main').innerHTML=`<div class="bar card pad"><b>${esc(S.db)}</b><span class="dim">ile</span><select id="cd" aria-label="Diğer veritabanı"${o.length?'':' disabled'}>${opts(o.map(d=>[d,d]))}</select><button class="go" id="cg"${o.length?'':' disabled'}>Karşılaştır</button><span class="sp"></span><button id="cs">Bugünkü yapıyı kaydet</button><label class="btn" tabindex="0">Kayıtla karşılaştır<input type="file" id="cf" accept=".json" hidden></label>${q('Yapıyı bugün kaydet, ileride aynı dosyayı seç, neyin değiştiğini gör.')}</div><div id="doc">${cm}</div>`;
-  const put=h=>{cm=h;if(tab==='cmp')$('#doc').innerHTML=h};
-  $('#cg').onclick=run(async()=>{const x=$('#cd').value,s=S,[a,b]=await Promise.all([api('objs',{}),api('objs',{db:x})]);if(S===s)put(diff(a,b,S.db,x))});
-  $('#cs').onclick=run(async()=>{const d=new Date().toISOString().slice(0,10);save(new Blob([JSON.stringify({db:S.db,at:d,objs:await api('objs',{})})]),`${S.db}-yapi-${d}.json`)});
-  $('#cf').onchange=run(async e=>{const f=e.target.files[0];if(!f)return;let j;try{j=JSON.parse(await f.text())}catch{}if(!Array.isArray(j?.objs))throw Error('Bu dosya yapı kaydı değil');const s=S,a=await api('objs',{});if(S===s)put(diff(a,j.objs,S.db+' (şimdi)',`${j.db} (${j.at})`))})}
-function diff(a,b,an,bn){
-  const ok=x=>tapu||!/(^|\.)"?tk_/i.test(x[1]),mp=l=>new Map(l.filter(ok).map(x=>[x[0]+'|'+x[1],x])),A=mp(a),B=mp(b),only=(x,y)=>{const r=[...x].filter(([k])=>!y.has(k)).map(e=>e[1]),t=new Set(r.filter(z=>z[0]==='Tablo').map(z=>z[1]));
-    return r.filter(z=>z[0]==='Tablo'||z[0]==='Fonksiyon'||z[0]==='Görünüm'||![...t].some(n=>z[1].startsWith(n+'.')))};
-  const l=only(A,B),r=only(B,A),c=[...A].filter(([k,x])=>B.has(k)&&B.get(k)[2]!==x[2]).map(([k,x])=>[x[0],x[1],cut(x[2],600),cut(B.get(k)[2],600)]),s=x=>x.map(z=>[z[0],z[1],cut(z[2],300)]);
-  return l.length+r.length+c.length?[{title:'Farklı olanlar',cols:['Tür','Ad',an,bn],rows:c},{title:`Yalnız ${an}`,cols:['Tür','Ad','Tanım'],rows:s(l)},{title:`Yalnız ${bn}`,cols:['Tür','Ad','Tanım'],rows:s(r)}].filter(x=>x.rows.length).map(x=>chk({...x,open:true})).join(''):'<div class="verdict okb">Yapı aynı</div>'}
-
-/* ---- print / PDF: both use same page ---- */
-const MM={A4:[210,297],A3:[297,420],A2:[420,594],A1:[594,841],A0:[841,1189]};
-function report(){
-  let body,[w,h]=MM[paper];
-  if(tab==='er'){const b=bounds(M.N);if(b[2]>b[3])[w,h]=[h,w];
-    body=`${LEG}<svg viewBox="${b.join(' ')}" style="display:block;width:${w-20}mm;height:${h-46}mm;margin-top:2mm">${erSvg(M)}</svg>`}
-  else if(tab==='dict'&&!sel)body=VT().map(dictOne).join('');
-  else{const d=$('#doc')?.cloneNode(true);if(!d||!d.innerText.trim())throw Error('Önce bir sonuç aç');d.querySelectorAll('[data-more]').forEach(x=>x.textContent=', '+x.dataset.tip);d.querySelectorAll('.noprint,.q').forEach(x=>x.remove());d.querySelectorAll('details').forEach(x=>x.open=true);body=d.innerHTML}
-  return`<!doctype html><html lang="tr"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline'"><title>${esc(S.db)} - ${TABS[tab][0]}</title><style>${$('#shared').textContent}
-  @page{size:${w}mm ${h}mm;margin:10mm}body{font-size:11px}code{font-size:9px}.tag{font-size:10px}table{font-size:10px}th,td{padding:4px 6px}tr,.verdict{break-inside:avoid}h2,h3,.chk>summary{break-after:avoid}thead{display:table-header-group}.scroll{overflow:visible}section{margin-bottom:22px}.tree table{font-size:8px}.tree th,.tree td{padding:2px 3px}.top{display:flex;justify-content:space-between;border-bottom:1px solid var(--line);padding-bottom:4px;margin-bottom:10px}</style></head>
-  <body><div class="top"><b>${esc(S.db)} · ${TABS[tab][0]}</b><span class="dim">${new Date().toLocaleString('tr-TR')}</span></div>${body}</body></html>`}
-const seg=()=>$('#paper').innerHTML=Object.keys(MM).map(k=>`<button data-p="${k}" class="${k===paper?'on':''}">${k}</button>`).join('');seg();
-$('#paper').onclick=e=>{if(e.target.dataset.p){paper=e.target.dataset.p;seg()}};
-$('#ob').onclick=()=>$('#menu').hidden=!$('#menu').hidden;
-document.addEventListener('pointerdown',e=>{if(!e.target.closest('#out'))$('#menu').hidden=true});
-document.addEventListener('keydown',e=>{if(e.key==='Escape')$('#menu').hidden=true});
-$('#svg').onclick=()=>{save(new Blob([erFile()],{type:'image/svg+xml'}),erName()+'.svg');$('#menu').hidden=true};
-$('#png').onclick=()=>{erPng();$('#menu').hidden=true};
-$('#print').onclick=run(async()=>{const f=document.createElement('iframe');f.style.cssText='position:fixed;width:0;height:0;border:0';f.srcdoc=report();f.onload=()=>{f.contentWindow.onafterprint=()=>f.remove();f.contentWindow.print()};$('#menu').hidden=true;document.body.append(f)});
-$('#pdf').onclick=run(async()=>{const b=$('#pdf'),html=report(),n=`${S.db}-${TABS[tab][0]}.pdf`;b.disabled=true;b.textContent='Hazırlanıyor…';try{save(await api('pdf',{html},1),n);$('#menu').hidden=true}finally{b.disabled=false;b.textContent='PDF indir'}});
-// tips, copy, remembered open state
-const tip=e=>{const t=e.target.closest?.('[data-tip]'),p=$('#tip');if(!t?.dataset.tip){p.hidden=true;return}p.textContent=t.dataset.tip;p.hidden=false;const r=t.getBoundingClientRect(),w=p.offsetWidth,h=p.offsetHeight;p.style.left=Math.max(8,Math.min(r.left+r.width/2-w/2,innerWidth-w-8))+'px';p.style.top=(r.bottom+h+10>innerHeight?r.top-h-6:r.bottom+6)+'px'};
-document.addEventListener('pointerover',tip);document.addEventListener('focusin',tip);document.addEventListener('focusout',()=>$('#tip').hidden=true);
-document.addEventListener('click',e=>{const b=e.target.closest('[data-copy]');if(b)navigator.clipboard.writeText(b.dataset.copy).then(()=>msg('Kopyalandı'),()=>msg('Kopyalanamadı',1));if(e.target.closest('summary .q'))e.preventDefault()});
-document.addEventListener('click',e=>{const s=e.target.closest('.chk>summary');if(s&&!e.target.closest('.q'))opened[s.parentNode.dataset.k]=!s.parentNode.open},true);
-$('#bye').onclick=run(async()=>{try{await api('logout')}finally{tok=sessionStorage.tok='';login()}});
-$('#tapu').onchange=()=>{tapu=$('#tapu').checked;er.pos={};er.vb=null;if(!vis(sel)){sel=0;im=newIm()}info();show(tab)};
-$('#nav').onclick=e=>{const b=e.target.closest('[data-t]');if(b)show(b.dataset.t)};
-$('#lq').oninput=list;$('#li').onclick=e=>{const b=e.target.closest('[data-o]');if(b)pick(b.dataset.o)};
-$('#dbs').onchange=run(async()=>{try{await api('switch',{db:$('#dbs').value});await load()}catch(e){$('#dbs').value=S.db;throw e}});
-addEventListener('resize',()=>{if(S&&tab==='er'&&$('#er')){er.vb=null;draw()}});
-tok?load().catch(login):login();
-</script></body></html>
+<!-- APP_SCRIPT --></body></html>

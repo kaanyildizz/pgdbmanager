@@ -28,6 +28,21 @@ SELECT json_build_object(
      FROM x JOIN pg_class k ON k.oid = x.id) s
    WHERE c.relkind IN ('r', 'p') AND NOT c.relispartition
      AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema') t),
+ 'indexes', (SELECT coalesce(json_agg(json_build_object('oid',i.indrelid::int8,'method',m.amname,
+     'keys',ARRAY(SELECT a.attname FROM unnest(i.indkey) WITH ORDINALITY k(num,pos)
+       LEFT JOIN pg_attribute a ON a.attrelid=i.indrelid AND a.attnum=k.num WHERE k.pos<=i.indnkeyatts ORDER BY k.pos))), '[]')
+   FROM pg_index i JOIN pg_class ix ON ix.oid=i.indexrelid JOIN pg_am m ON m.oid=ix.relam
+   JOIN pg_class rel ON rel.oid=i.indrelid JOIN pg_namespace ns ON ns.oid=rel.relnamespace
+   WHERE i.indisvalid AND i.indisready AND i.indpred IS NULL AND ns.nspname !~ '^pg_' AND ns.nspname<>'information_schema'),
+ 'spatial', (WITH RECURSIVE spatial_types(oid) AS (
+     SELECT t.oid FROM pg_type t JOIN pg_depend d ON d.classid='pg_type'::regclass AND d.objid=t.oid AND d.deptype='e'
+       JOIN pg_extension e ON d.refclassid='pg_extension'::regclass AND e.oid=d.refobjid
+       WHERE e.extname='postgis' AND t.typname IN ('geometry','geography')
+     UNION ALL SELECT t.oid FROM pg_type t JOIN spatial_types base ON t.typbasetype=base.oid)
+   SELECT coalesce(json_agg(json_build_object('oid',c.oid::int8,'schema',n.nspname,'table',c.relname,'col',a.attname)
+     ORDER BY n.nspname,c.relname,a.attnum),'[]') FROM pg_attribute a JOIN spatial_types t ON t.oid=a.atttypid
+     JOIN pg_class c ON c.oid=a.attrelid JOIN pg_namespace n ON n.oid=c.relnamespace
+     WHERE a.attnum>0 AND NOT a.attisdropped AND c.relkind IN ('r','p','m') AND n.nspname !~ '^pg_' AND n.nspname<>'information_schema'),
  'fks', (SELECT coalesce(json_agg(f ORDER BY f.name), '[]') FROM (
    SELECT k.conname AS name, k.conrelid::int8 AS child, k.confrelid::int8 AS parent, k.confdeltype AS act,
      -- SET NULL on a NOT NULL column: the delete fails, so it blocks
@@ -47,6 +62,16 @@ SELECT json_build_object(
    SELECT c.oid::int8 AS oid, n.nspname AS schema, c.relname AS name, c.relkind = 'm' AS mat, obj_description(c.oid, 'pg_class') AS comment,
      (SELECT coalesce(json_agg(json_build_object('n', a.attname, 't', format_type(a.atttypid, a.atttypmod)) ORDER BY a.attnum), '[]')
       FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped) AS cols,
+     (SELECT coalesce(json_agg(DISTINCT jsonb_build_array(d.refobjid::int8,a.attname)), '[]')
+      FROM pg_rewrite w JOIN pg_depend d ON d.classid='pg_rewrite'::regclass AND d.objid=w.oid AND d.refclassid='pg_class'::regclass
+      JOIN pg_attribute a ON a.attrelid=d.refobjid AND a.attnum=d.refobjsubid
+      WHERE w.ev_class=c.oid AND d.refobjid<>c.oid AND d.refobjsubid>0) AS input_cols,
+     (SELECT coalesce(json_agg(json_build_array(output.attname,source.attrelid::int8,source.attname)), '[]')
+      FROM pg_rewrite w CROSS JOIN LATERAL regexp_matches(w.ev_action::text,
+        ':resno ([0-9]+) :resname [^{}]*? :ressortgroupref [0-9]+ :resorigtbl ([0-9]+) :resorigcol ([0-9]+) :resjunk false', 'g') AS m(parts)
+      JOIN pg_attribute source ON source.attrelid=m.parts[2]::oid AND source.attnum=m.parts[3]::int
+      JOIN pg_attribute output ON output.attrelid=c.oid AND output.attnum=m.parts[1]::int
+      WHERE w.ev_class=c.oid AND w.rulename='_RETURN') AS projections,
      ARRAY(SELECT DISTINCT d.refobjid::int8 FROM pg_rewrite w
        JOIN pg_depend d ON d.classid = 'pg_rewrite'::regclass AND d.objid = w.oid AND d.refclassid = 'pg_class'::regclass AND d.deptype = 'n'
        WHERE w.ev_class = c.oid AND d.refobjid <> c.oid) AS deps

@@ -23,6 +23,7 @@ use wry::{http::Response, NewWindowResponse, PageLoadEvent, WebContext, WebView,
 
 type Pdf = Result<Vec<u8>, String>;
 enum Ev {
+    Ready,
     Start(String, Sender<Pdf>),
     Loaded(u64),
     Done(u64, Pdf),
@@ -73,12 +74,18 @@ pub fn run(app: Router, rt: tokio::runtime::Handle) -> Result<(), Box<dyn std::e
         .with_title("pgdbmanager")
         .with_window_icon(Icon::from_resource(1, None).ok())
         .with_inner_size(LogicalSize::new(1280.0, 820.0))
-        .with_maximized(true)
+        .with_visible(false)
         .build(&ev)?;
     // web data must not sit next to the exe
     let data = std::env::var_os("LOCALAPPDATA").map_or_else(std::env::temp_dir, PathBuf::from).join("pgdbmanager");
     let mut ctx = WebContext::new(Some(data));
+    let ready = px.clone();
     let main = view(&mut ctx, "http://app.localhost/")
+        .with_on_page_load_handler(move |event, _| {
+            if matches!(event, PageLoadEvent::Finished) {
+                let _ = ready.send_event(Ev::Ready);
+            }
+        })
         .with_asynchronous_custom_protocol("app".into(), move |_, req, out| {
             let app = app.clone();
             rt.spawn(async move {
@@ -97,6 +104,10 @@ pub fn run(app: Router, rt: tokio::runtime::Handle) -> Result<(), Box<dyn std::e
             Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
                 // all state is in memory and queries are read only: no need to wait for a tidy browser exit
                 std::process::exit(0)
+            }
+            Event::UserEvent(Ev::Ready) => {
+                win.set_maximized(true);
+                win.set_visible(true);
             }
             Event::UserEvent(Ev::Start(html, tx)) => {
                 next += 1;
