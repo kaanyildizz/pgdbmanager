@@ -127,13 +127,17 @@ impl Rel {
     }
     /// Short text of each column.
     pub fn cells(&self) -> String {
-        let p: Vec<_> = self.cols.iter().map(|k| {
-            if self.skip.contains(k) {
-                format!("CASE WHEN c.{} IS NULL THEN NULL ELSE '[Veri önizlemesi yok]' END", qi(k))
-            } else {
-                format!("left({}, 120)", txt(k))
-            }
-        }).collect();
+        let p: Vec<_> = self
+            .cols
+            .iter()
+            .map(|k| {
+                if self.skip.contains(k) {
+                    format!("CASE WHEN c.{} IS NULL THEN NULL ELSE '[Veri önizlemesi yok]' END", qi(k))
+                } else {
+                    format!("left({}, 120)", txt(k))
+                }
+            })
+            .collect();
         format!("ARRAY[{}]::text[]", p.join(","))
     }
     /// FK checks skip plain inheritance kids, so use ONLY. Partitioned needs all parts.
