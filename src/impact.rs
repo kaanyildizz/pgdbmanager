@@ -13,7 +13,8 @@ const SAMPLE: usize = 25;
 pub struct Rel {
     pub name: String,
     part: bool,
-    up: u32,
+    /// parent table of a partition, 0 if none
+    pub up: u32,
     pub cols: Vec<String>,
     gen: Vec<String>,
     pub pk: Vec<String>,
@@ -25,7 +26,7 @@ pub struct Rel {
 }
 
 /// Value as text by its own output function. A plain ::text could run a cast made by some user.
-fn txt(col: &str) -> String {
+pub fn txt(col: &str) -> String {
     let c = format!("c.{}", qi(col));
     format!("CASE WHEN num_nulls({c}) = 0 THEN format('%s', {c}) END")
 }

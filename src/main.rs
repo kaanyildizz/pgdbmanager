@@ -217,6 +217,7 @@ fn router() -> Router {
         .route("/api/stats", post(stats))
         .route("/api/rows", post(rows))
         .route("/api/impact", post(impact_h))
+        .route("/api/files", post(tools::files))
         .route("/api/script", post(script))
         .route("/api/orphans", post(tools::orphans))
         .route("/api/pdf", post(pdf))

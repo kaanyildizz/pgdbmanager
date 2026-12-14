@@ -1,5 +1,8 @@
 //! Fixed reports, orphan count, geometry check, object list for diff.
-use crate::{impact::rels, json_sql, open, qi, ro, who, App, E, R};
+use crate::{
+    impact::{refs, rels, txt, Pick},
+    json_sql, open, qi, ro, who, App, E, R,
+};
 use axum::{extract::State, http::HeaderMap, response::Response, Json};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -103,6 +106,65 @@ pub async fn orphans(State(app): State<App>, h: HeaderMap, Json(g): Json<Guess>)
         format!("SELECT count(*), count(*) FILTER (WHERE p.{b} IS NULL) FROM {} c LEFT JOIN {} p ON p.{b} = c.{a} WHERE c.{a} IS NOT NULL", c.from(), p.from());
     let r = tx.query_one(&q, &[]).await?;
     Ok(Json(json!({"total": r.get::<_, i64>(0), "orphans": r.get::<_, i64>(1)})))
+}
+
+/// Netigma attachments. A file table is any table with both `ilgilitablo` and `ilgilitablo_verikodu`.
+/// A file row belongs to a picked row when ilgilitablo is the table's own name (any ASCII case, so
+/// "yapi" or "YAPI" but never "yapi_ruhsati") and ilgilitablo_verikodu, read as a whole number, is its key.
+pub async fn files(State(app): State<App>, h: HeaderMap, Json(p): Json<Pick>) -> R<Json<Value>> {
+    let mut cl = open(&who(&app, &h)?.1).await?;
+    let tx = ro(&mut cl).await?;
+    let rels = rels(&tx).await?;
+    let r = rels.get(&p.table).ok_or("Tablo bulunamadı")?;
+    let col = |cols: &[String], n: &str| cols.iter().find(|c| c.eq_ignore_ascii_case(n)).cloned();
+    let mut found: Vec<_> = rels
+        .iter()
+        .filter(|(_, d)| d.up == 0)
+        .filter_map(|(o, d)| Some((*o, d, col(&d.cols, "ilgilitablo")?, col(&d.cols, "ilgilitablo_verikodu")?)))
+        .collect();
+    if found.is_empty() {
+        return Ok(Json(json!({"hits": []})));
+    }
+    found.sort_by(|a, b| a.1.name.cmp(&b.1.name));
+    // the key is what ilgilitablo_verikodu holds: one column, a whole number
+    if r.pk.len() != 1 || !matches!(r.ty(&r.pk[0])?, "smallint" | "integer" | "bigint") {
+        return Ok(Json(json!({"skip": "Tablonun tek kolonlu tamsayı anahtarı yok, bağlı dosyalar aranmadı."})));
+    }
+    let (cond, mut args) = r.filter(&p)?;
+    if cond == "true" {
+        return Err("Kayıt seç".into());
+    }
+    let ids = format!("SELECT c.{}::int8 FROM {} c WHERE {cond}", qi(&r.pk[0]), r.name);
+    let name: String = tx.query_one("SELECT relname::text FROM pg_class WHERE oid = $1", &[&p.table]).await?.get(0);
+    args.push(vec![name.to_ascii_lowercase()]);
+    let n = args.len();
+    tx.batch_execute("SAVEPOINT s").await?;
+    let mut hits = vec![];
+    for (oid, d, a, b) in found {
+        let (a, b) = (txt(&a), txt(&b));
+        // ASCII-only lower case: lower() would follow the server locale (YAPI -> yapı in Turkish).
+        // A code that is not a plain number never matches, and never breaks the query.
+        let q = format!(
+            "SELECT count(*) OVER (), {} FROM {} c
+             WHERE translate(btrim({a}), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') = (${n}::text[])[1]
+               AND CASE WHEN btrim({b}) ~ '^[0-9]{{1,18}}$' THEN btrim({b})::int8 END IN ({ids})
+             LIMIT 100",
+            d.cells(),
+            d.from()
+        );
+        match tx.query(&q, &refs(&args)).await {
+            Ok(rows) if rows.is_empty() => {}
+            Ok(rows) => {
+                let v: Vec<Vec<Option<String>>> = rows.iter().map(|x| x.get(1)).collect();
+                hits.push(json!({"to": oid, "cols": d.cols, "rows": v, "count": rows[0].get::<_, i64>(0)}));
+            }
+            Err(e) => {
+                tx.batch_execute("ROLLBACK TO s").await?;
+                hits.push(json!({"to": oid, "error": E::from(e).0}));
+            }
+        }
+    }
+    Ok(Json(json!({"hits": hits})))
 }
 
 #[derive(Deserialize)]

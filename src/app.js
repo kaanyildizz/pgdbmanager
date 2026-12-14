@@ -9,7 +9,7 @@ const TABS={er:['Diyagram','Tabloya tıkla, sürükle, tekerlekle yaklaş.','M4 
   idx:['İndeksler','İlişki kolonlarındaki indeksleri ve mekânsal kolonlardaki GIST indekslerini kontrol et.','M4 6h16M4 12h16M4 18h16'],
   dash:['Pano','Veritabanının durumu grafiklerle. Sayılar istatistik tablolarından gelir, kayıt okunmaz. Çubuğa tıklayınca katalog o tabloya göre filtrelenir.','M5 20V11M12 20V5M19 20v-6M3 20h18']};
 const MENU=[['Veritabanı yapısı','dict','er','idx','dash'],['Kayıt analizi','imp']],LISTED=['er','imp'];
-let tok=sessionStorage.tok||'',S,T,VW={},tab='dict',sel=0,guess=null,H,busy=0,paper='A4';
+let tok=sessionStorage.tok||'',S,T,VW={},tab='dict',sel=0,guess=null,busy=0,paper='A4',DS=null;
 let er={schema:'',focus:0,hops:1,full:false,v:false,pos:{},vb:null};
 const erMem=new Map;// dragged layout per view of the whole schema, this session only
 function newIm(table = 0) {
@@ -48,7 +48,9 @@ const opts=(a,v)=>a.map(([k,l])=>`<option value="${esc(k)}"${k==v?' selected':''
 let tapu=false;const isTk=o=>/^tk_/i.test(T[o]?.name??''),vis=o=>tapu||!isTk(o);
 const VT=()=>S.tables.filter(t=>vis(t.oid)),VG=()=>guess.filter(g=>vis(g.child)&&vis(g.parent));
 const tkText=s=>/(^|\.)"?tk_[^.]*$/i.test(s),tkN=x=>tapu?0:[...x].filter(isTk).length;
-const tbl=(cols,rows)=>`<table><thead><tr>${cols.map(c=>`<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${rows.map(row=>`<tr>${row.map(value=>`<td><span class="cell-preview">${value==null||value===''?'<span class="dim">–</span>':esc(value)}</span></td>`).join('')}</tr>`).join('')}</tbody></table>`;
+// centred spinner while a screen waits for the server
+const loading=(t='Sayfa yükleniyor, lütfen bekleyin',sub='')=>`<div class="loading" role="status"><span class="spinner"></span><strong>${esc(t)}</strong>${sub?`<span class="dim">${esc(sub)}</span>`:''}</div>`;
+const tbl=(cols,rows)=>`<table><thead><tr>${cols.map(c=>`<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${rows.map(row=>`<tr>${row.map(value=>`<td><span class="cell-preview"${value?.length>28?` data-tip="${esc(value)}"`:''}>${value==null||value===''?'<span class="dim">–</span>':esc(value)}</span></td>`).join('')}</tr>`).join('')}</tbody></table>`;
 function login(){
   $('#app').hidden=true;$('#login').hidden=false;const l=JSON.parse(localStorage.conn||'{"host":"localhost","port":5432,"user":"postgres","db":"postgres","ssl":"prefer"}');
   $('#login').innerHTML=`<form><svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#2b6390"/><g fill="none" stroke="#fff" stroke-width="3.5"><ellipse cx="32" cy="19" rx="15" ry="6"/><path d="M17 19v26c0 3.3 6.7 6 15 6s15-2.7 15-6V19M17 32c0 3.3 6.7 6 15 6s15-2.7 15-6"/></g></svg><h1>Veritabanına bağlan</h1>
@@ -158,7 +160,7 @@ let catalog={schema:'',query:'',page:0};
 const links=o=>diagramRelations().filter(f=>(f.child===o||f.parent===o)&&vis(f.child)&&vis(f.parent)).length;
 async function load(){
   S=await api('schema');T=Object.fromEntries(S.tables.map(t=>[t.oid,t]));VW=Object.fromEntries(S.views.map(v=>[v.oid,v]));erMem.clear();metadata={links:[],file:'',skipped:0};
-  S.fks=S.fks.filter(f=>T[f.child]&&T[f.parent]);H=null;catalog={schema:'',query:'',page:0};im=newIm();guess=null;
+  S.fks=S.fks.filter(f=>T[f.child]&&T[f.parent]);DS=null;catalog={schema:'',query:'',page:0};im=newIm();guess=null;
   fkByParent = new Map();
   for (const fk of S.fks) {
     if (!fkByParent.has(fk.parent)) fkByParent.set(fk.parent, []);
@@ -325,7 +327,7 @@ function draw(){
 function impOpen(){if(im.t!==sel)im=newIm(sel);im.t&&!im.rows?fetchRows():impView()}
 function impView(){
   const m=$('#main');if(!im.t){m.innerHTML='<p class="empty">Üstteki listeden bir tablo seç</p>';return}
-  if(im.loading){m.innerHTML='<div class="impact-loading card" role="status"><span class="spinner"></span><strong>Bağlı kayıtlar inceleniyor</strong><span class="dim">İlişkiler ve eşleşen kayıtlar aranıyor…</span></div>';return}
+  if(im.loading){m.innerHTML=loading('Bağlı kayıtlar inceleniyor','İlişkiler ve eşleşen kayıtlar aranıyor, lütfen bekleyin');return}
   if(im.res){m.innerHTML=`<div class="bar"><button id="ib">← Kayıtlara dön</button><span class="sp"></span></div><div id="doc" class="card pad">${impHtml(im.res)}</div>`;
     $('#ib').onclick=()=>{im.res=null;impView()};if($('#shw'))$('#shw').onclick=()=>$('#tapu').click();
     return}
@@ -349,7 +351,7 @@ function openColumnFilter(button,col){
   popup.querySelector('input:not([hidden]),select')?.focus();
 }
 
-function grid(){const g=$('#grid'),r=im.rows;if(!r){g.innerHTML='<p class="dim pad">Yükleniyor…</p>';return}
+function grid(){const g=$('#grid'),r=im.rows;if(!r){g.innerHTML=loading();return}
   const cols=r.cols||T[im.t].cols.map(c=>c.n);
   const on=x=>im.keys.has(JSON.stringify(x.key));
   g.innerHTML=`<table><thead><tr><th style="width:1%"></th>${cols.map((c,i)=>`<th>${esc(c)} <button type="button" data-col="${i}" class="col-filter${im.conds.some(f=>f.col===c)?' active':''}" aria-label="${esc(c)} filtresi" title="Kolonu filtrele"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true"><path d="M2 3h12L9 9v4l-2 1V9z"/></svg></button></th>`).join('')}</tr></thead><tbody>${(r.rows||[]).map((x,i)=>`<tr data-i="${i}" class="${on(x)?'on':''}"><td><input type="checkbox" aria-label="Satır ${i+1}"${on(x)?' checked':''}></td>${x.v.map(v=>`<td>${v==null?'<span class="dim">–</span>':esc(v)}</td>`).join('')}</tr>`).join('')}</tbody></table>${r.error?`<p class="pad">${esc(r.error)}</p>`:r.rows.length?'':'<p class="dim pad">Kayıt yok</p>'}`;
@@ -384,6 +386,8 @@ async function metadataHits(me){
   for(const f of metadata.links){
     for(const [from,cols,to,target] of [[f.child,f.cc,f.parent,f.pc],[f.parent,f.pc,f.child,f.cc]]){
       if(from!==me.t)continue;
+      // file links need the ilgilitablo check too: /api/files does them
+      if([...cols,...target].some(c=>/^ilgilitablo_verikodu$/i.test(c)))continue;
       for(const row of selected){
         const values=cols.map(c=>row.v[me.rows.cols.indexOf(c)]);
         if(values.some(v=>v==null))continue;
@@ -412,7 +416,7 @@ const impact = run(async (selection, label) => {
   try{
     const result=await api('impact',{table:current.t,...selection});
     if(im!==current||id!==current.impactId)return;
-    result.metadata=await metadataHits(current);
+    [result.metadata,result.files]=await Promise.all([metadataHits(current),api('files',{table:current.t,...selection}).catch(e=>({error:e.message}))]);
     if(im!==current||id!==current.impactId)return;
     current.label=label;current.res=result;
   }finally{if(im===current&&id===current.impactId){current.loading=false;if(tab==='imp')impView()}}
@@ -423,11 +427,13 @@ function impHtml(r){
   const item=(name,count,cols,rows,more)=>`<details class="impact-item"><summary><span><b>${esc(name)}</b><small>${nf(count)} kayıt etkilenir</small></span><span class="impact-arrow">⌄</span></summary><div class="scroll">${tbl(cols,rows)}${more?`<p class="dim pad">İlk ${rows.length} kayıt gösteriliyor</p>`:''}</div></details>`;
   const fk=visible.map(e=>item(tn(e.to),e.count,e.cols,e.rows,e.count>e.rows.length)).join('');
   const meta=(r.metadata||[]).map(e=>item(tn(e.to),e.rows.length,e.cols,e.rows,e.more)).join('');
-  return`<div class="impact-head"><div><h2>${esc(tn(r.root))}</h2><p class="dim">${esc(cut(im.label,300))} · ${nf(r.selected)} seçili kayıt</p></div><span class="impact-total">${nf(visible.reduce((a,e)=>a+e.count,0)+(r.metadata||[]).reduce((a,e)=>a+e.rows.length,0))} ilişkili kayıt</span></div>
+  const fl=r.files||{},fh=(fl.hits||[]).filter(e=>e.error||vis(e.to)),files=fh.map(e=>e.error?`<p class="impact-trigger"><b>${esc(tn(e.to))}</b>: ${esc(why(e.error))}</p>`:item(tn(e.to),e.count,e.cols,e.rows,e.count>e.rows.length)).join('')+(fl.error?`<p class="impact-trigger">${esc(fl.error)}</p>`:fl.skip?`<p class="dim">${esc(fl.skip)}</p>`:'');
+  return`<div class="impact-head"><div><h2>${esc(tn(r.root))}</h2><p class="dim">${esc(cut(im.label,300))} · ${nf(r.selected)} seçili kayıt</p></div><span class="impact-total">${nf(visible.reduce((a,e)=>a+e.count,0)+(r.metadata||[]).reduce((a,e)=>a+e.rows.length,0)+fh.reduce((a,e)=>a+(e.count||0),0))} ilişkili kayıt</span></div>
   ${r.truncated?'<p class="dim">Çok sayıda bağlantı bulundu; sonuçların bir bölümü gösteriliyor.</p>':''}
   ${fk?`<h3>Etkilenen kayıtlar</h3><div class="impact-list">${fk}</div>`:''}
   ${meta?`<h3>Metadata ilişkileri</h3><div class="impact-list">${meta}</div>`:''}
-  ${!fk&&!meta?'<div class="impact-empty">İlişkili kayıt bulunamadı</div>':''}
+  ${files?`<h3>Bağlı dosyalar ${q('ilgilitablo bu tablonun adı (yapi ya da YAPI), ilgilitablo_verikodu seçili kaydın anahtarı olan kayıtlar.')}</h3><div class="impact-list">${files}</div>`:''}
+  ${!fk&&!meta&&!files?'<div class="impact-empty">İlişkili kayıt bulunamadı</div>':''}
   ${hidden.length?`<p class="dim">Gizlenen tapu tablolarında da eşleşen kayıtlar var. <button class="txt noprint" id="shw">Göster</button></p>`:''}
   ${r.triggers.length?`<p class="impact-trigger"><span class="tag update">Trigger</span> ${r.triggers.map(esc).join('; ')} ${q('Silme sırasında çalışır. Yaptığı iş bu hesaba girmez.')}</p>`:''}`}
 
@@ -449,21 +455,22 @@ function hbar(rows,keys,fmt,tot=r=>fmt(r.v.reduce((a,b)=>a+b,0))){
 const LV=[['okb','İyi','var(--ok)'],['update','Dikkat','var(--upd)'],['delete','Kötü','var(--del)']];
 const meter=(l,v,txt,lv,tip)=>`<div class="meter"><div class="mh"><span>${l} ${q(tip)}</span><b>${txt}</b><span class="tag ${LV[lv][0]}">${LV[lv][1]}</span></div><div class="mt"><i style="width:${Math.max(1,Math.min(100,v))}%;background:${LV[lv][2]}"></i></div></div>`;
 const hi=(v,a,b)=>v>=a?0:v>=b?1:2,lo=(v,a,b)=>v<a?0:v<b?1:2;
-async function dashView(){
-  $('#main').innerHTML='<div id="doc"><p class="dim">Yükleniyor…</p></div>';const d=$('#doc'),s=S;
-  d.onclick=e=>{const g=e.target.closest('g[data-o]');if(g){const t=T[g.dataset.o];catalog={schema:t.schema,query:t.name,page:0};show('dict')}};
-  try{const[st,h]=await Promise.all([api('stats'),H||api('health')]);if(S!==s||!d.isConnected)return;H=h;d.innerHTML=dashHtml(st)}catch(e){if(d.isConnected)d.innerHTML=`<p>${esc(e.message)}</p>`}}
+// one catalog-only query; a result less than a minute old is shown at once
+async function dashView(fresh){
+  $('#main').innerHTML=`<div id="doc">${loading()}</div>`;const d=$('#doc'),s=S;
+  d.onclick=e=>{if(e.target.closest('#dash-reload'))return dashView(true);const g=e.target.closest('g[data-o]');if(g){const t=T[g.dataset.o];catalog={schema:t.schema,query:t.name,page:0};show('dict')}};
+  try{if(fresh||!DS||Date.now()-DS.at>60000){const st=await api('stats');if(S!==s)return;DS={at:Date.now(),st}}if(d.isConnected)d.innerHTML=dashHtml(DS.st)}catch(e){if(d.isConnected)d.innerHTML=`<p>${esc(e.message)}</p>`}}
 function dashHtml(st){
   if (!guess) findGuess();
   const db=st.db,sum=(a,f)=>a.reduce((x,y)=>x+(f(y)||0),0),ts=st.tables.filter(t=>T[t.oid]?vis(t.oid):tapu||!/^tk_/i.test(t.rel)),top=(a,f,n=12)=>[...a].sort((x,y)=>f(y)-f(x)).filter(x=>f(x)>0).slice(0,n);
   const io=db.hit+db.read,hit=pct(db.hit,io),con=pct(db.conns,db.maxconn),xid=pct(db.xid,2**31),rb=pct(db.rollback,db.commit+db.rollback),un=pct(st.idx.unused,st.idx.all);
-  const tabs=VT(),cols=tabs.flatMap(t=>t.cols),linked=new Set(S.fks.flatMap(f=>[f.child,f.parent])),noPk=H.no_pk.filter(x=>tapu||!tkText(x.table)).length;
+  const tabs=VT(),cols=tabs.flatMap(t=>t.cols),linked=new Set(S.fks.flatMap(f=>[f.child,f.parent])),noPk=st.nopk.filter(o=>T[o]&&vis(o)).length;
   const qa=[['Açıklaması olan tablo',pct(tabs.filter(t=>t.comment).length,tabs.length),'COMMENT ON TABLE ile yazılır.'],['Açıklaması olan kolon',pct(cols.filter(c=>c.c).length,cols.length),''],
-    ['Anahtarı olan tablo',pct(tabs.length-noPk,tabs.length),'Anahtarsız tabloda tek kayıt güvenle seçilemez.'],['İndeksi olan FK',pct(S.fks.length-H.fk_noindex.length,S.fks.length),'İndeksi olmayan FK, ana kayıt silinirken tabloyu baştan sona tarar.']];
+    ['Anahtarı olan tablo',pct(tabs.length-noPk,tabs.length),'Anahtarsız tabloda tek kayıt güvenle seçilemez.'],['İndeksi olan FK',pct(S.fks.length-st.fknoidx,S.fks.length),'İndeksi olmayan FK, ana kayıt silinirken tabloyu baştan sona tarar.']];
   const tile=(l,v)=>`<div class="tile"><span>${l}</span><b>${v}</b></div>`,row=(t,v)=>({o:t.oid,label:t.schema==='public'?t.rel:t.name,v});
   const sch=Object.entries(ts.reduce((a,t)=>(a[t.schema]=(a[t.schema]||0)+t.data+t.toast+t.index,a),{}));
   const box=(h,n,b)=>`<section class="box"><h3>${h}</h3><p class="dim">${n}</p>${b}</section>`;
-  return`<div class="tiles">${tile('Veritabanı',B(db.size))}${tile('Tablo',nf(tabs.length))}${tile('Kayıt ~',nf(sum(ts,t=>t.live)))}${tile('Veri',B(sum(ts,t=>t.data+t.toast)))}${tile('İndeks',B(sum(ts,t=>t.index)))}${tile('View',nf(S.views.filter(v=>!v.mat).length))}${tile('Materialized View',nf(S.views.filter(v=>v.mat).length))}${tile('FK bağı',nf(S.fks.length))}</div>
+  return`<div class="tiles">${tile('Veritabanı',esc(S.size))}${tile('Tablo',nf(tabs.length))}${tile('Kayıt ~',nf(sum(ts,t=>t.live)))}${tile('Veri',B(sum(ts,t=>t.data+t.toast)))}${tile('İndeks',B(sum(ts,t=>t.index)))}${tile('View',nf(S.views.filter(v=>!v.mat).length))}${tile('Materialized View',nf(S.views.filter(v=>v.mat).length))}${tile('FK bağı',nf(S.fks.length))}</div>
   <div class="dash">
   ${box('Sağlık','Sunucu sayaçlarından.',
     meter('Bellekten okuma',hit,io?P(hit):'–',io<1000?0:hi(hit,99,95),'%99 altıysa RAM ya da indeks az olabilir.')+
@@ -477,7 +484,7 @@ function dashHtml(st){
   ${box('Ölü kayıt oranı','Silinen ve güncellenen kaydın kalıntısı. VACUUM temizler.',hbar(top(ts.filter(t=>t.dead>0),t=>pct(t.dead,t.live+t.dead),10).map(t=>row(t,[pct(t.dead,t.live+t.dead)])),['Ölü %'],P,r=>P(r.v[0])))}
   ${box('Yazma yoğunluğu','Eklenen, güncellenen, silinen kayıt sayısı.',hbar(top(ts,t=>t.ins+t.upd+t.del,10).map(t=>row(t,[t.ins,t.upd,t.del])),['Ekleme','Güncelleme','Silme'],nf))}
   ${sch.length>1?box('Şemalara göre boyut','Veri, indeks ve toast toplamı.',hbar(sch.sort((a,b)=>b[1]-a[1]).map(([k,v])=>({label:k,v:[v]})),['Boyut'],B)):''}
-  </div><p class="dim" style="margin-top:12px">Sayaçlar ${db.reset?esc(db.reset)+' tarihinden':'sunucu açıldığından'} beri. Kayıt sayıları tahminidir (ANALYZE).</p>`}
+  </div><p class="dim" style="margin-top:12px">Sayaçlar ${db.reset?esc(db.reset)+' tarihinden':'sunucu açıldığından'} beri. Kayıt sayıları ve boyutlar son VACUUM / ANALYZE'a göre tahminidir. <button class="txt noprint" id="dash-reload">Yenile</button></p>`}
 
 function catalogTables(){
   const term=catalog.query.trim().toLowerCase();
