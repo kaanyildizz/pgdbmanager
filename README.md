@@ -15,12 +15,12 @@ Ekranların kullanıcı anlatımı: [docs/KULLANIM.md](docs/KULLANIM.md). Exe il
 
 ## İndirme
 
-Hazır paket bu deponun **[`indir`](indir)** klasöründedir: **[indir/pgdbmanager-0.1.0.zip](indir/pgdbmanager-0.1.0.zip)**
+Hazır paket bu deponun **[`dist`](dist)** klasöründedir: **[dist/pgdbmanager-0.1.0.zip](dist/pgdbmanager-0.1.0.zip)**
 
 1. Bağlantıyı açın, sağ üstteki indirme düğmesine (**Download raw file**) basın.
 2. Zip'i bir klasöre açın, `pgdbmanager.exe`'yi çalıştırın. Kurulum ve yönetici izni gerekmez.
 
-Paketin içinde `pgdbmanager.exe` ve kullanım kılavuzu (`OKU.txt`) vardır. `indir` klasöründeki paket her zaman en güncel sürümdür.
+Paketin içinde `pgdbmanager.exe` ve kullanım kılavuzu (`OKU.txt`) vardır. `dist` klasöründeki paket her zaman en güncel sürümdür.
 
 ## Gerekenler
 
@@ -41,7 +41,7 @@ cargo build --release        # dağıtım exe'si: target\release\pgdbmanager.exe
 
 İki sürüm de yönetici izni istemez; uygulama yalnız okur, sistemde bir şey değiştirmez.
 
-Dağıtım paketi: `target\release\pgdbmanager.exe` + `docs\KULLANIM.md` (adı `OKU.txt`). Yeni sürümde bu iki dosya `pgdbmanager-0.1.0` klasöründe zip'lenir ve `indir\` klasöründeki paketin yerine konur.
+Dağıtım paketi: `target\release\pgdbmanager.exe` + `docs\KULLANIM.md` (adı `OKU.txt`). Yeni sürümde bu iki dosya `pgdbmanager-0.1.0` klasöründe zip'lenir ve `dist\` klasöründeki paketin yerine konur. Aynı dosyalar denemek için `dist\pgdbmanager-0.1.0\` klasörüne açık olarak da konur; bu klasör yalnız yerelde kalır, depoya girmez.
 
 ## Test
 

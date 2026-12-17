@@ -1,6 +1,6 @@
 /target
-/dist
+/dist/*
 /tests/.calisma
 *.pdf
 *.zip
-!/indir/*.zip
+!/dist/*.zip
