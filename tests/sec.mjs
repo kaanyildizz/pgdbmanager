@@ -69,11 +69,11 @@ const i2 = await api('impact', { table: P1, keys: [['1']] }); psql('drop table z
 const i3 = await api('impact', { table: P1, keys: [['1']] });
 ok('yeni FK önbellekten kaçmaz', i2.edges?.length === i1.edges?.length + 1 && i3.edges?.length === i1.edges?.length, `${i1.edges?.length} ${i2.edges?.length} ${i3.edges?.length}`);
 const ui = await js(`show('dict');catalog.query='email';catalogList();const a=catalogTables().filter(t=>t.hit).map(t=>t.name);const u=new Uint8Array(await xlsx(sheets()).arrayBuffer());catalog.query='';
-  sel=S.tables.find(t=>t.name==='order_items').oid;im=newIm(sel);show('imp');await fetchRows();$$('#grid tbody tr')[0].click();$('#pg-next').click();while(!im.rows)await ww(50);const pg=[im.page,im.keys.size,$('#act').innerText.includes('101–200')];
+  sel=S.tables.find(t=>t.name==='order_items').oid;im=newIm(sel);show('imp');await fetchRows();$$('#grid tbody tr')[0].click();$('#pg-next').click();while(!im.rows)await ww(50);const pg=[im.page,im.keys.size,$('#act').innerText.includes('101–200')];$('#clr').click();pg.push(im.keys.size,im.page,$('#ig').disabled,!document.querySelector('#grid tr.on'));
   const c=S.tables.find(t=>t.name==='orders'),p=S.tables.find(t=>t.name==='staff');metadata={links:[{child:c.oid,parent:p.oid,cc:['note'],pc:['name'],act:'meta'}],file:'kayit.config',skipped:0};keepMeta();erMem.set('x',{[c.oid]:{x:5,y:6}});keepLayout();
   await load();const m=[metadata.file,metadata.links.length,erMem.get('x')?.[c.oid]?.x];metadata={links:[],file:'',skipped:0};erMem.clear();keepMeta();keepLayout();
   return [a.includes('customers'),u[0]===0x50&&u[1]===0x4b&&u.length>500,...pg,...m]`);
-ok('kolon adıyla arama, Excel, sayfa geçişinde seçim, metadata ve yerleşim hatırlanır', JSON.stringify(ui) === JSON.stringify([true, true, 1, 1, true, 'kayit.config', 1, 5]), JSON.stringify(ui));
+ok('kolon adıyla arama, Excel, sayfa geçişinde seçim, seçimi temizle, metadata ve yerleşim hatırlanır', JSON.stringify(ui) === JSON.stringify([true, true, 1, 1, true, 0, 1, true, true, 'kayit.config', 1, 5]), JSON.stringify(ui));
 // 4 real delete against forecast, then undo
 const names = psql(`select format('%I.%I',n.nspname,relname) from pg_class c join pg_namespace n on n.oid=relnamespace where relkind in('r','p') and not relispartition and nspname !~ '^pg_|^info' and relname !~ '^(spatial_ref|sil)'`).out.split(/\r?\n/);
 const snap = () => psql(names.map(q => `select '${q.replace(/'/g, "''")}', t::text from ${q} t order by 2;`).join('\n')).out, cnt = () => +psql('select ' + names.map(q => `(select count(*) from ${q})`).join('+')).out;
