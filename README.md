@@ -4,9 +4,9 @@ PostgreSQL için Windows masaüstü aracı. Veritabanını **yalnız okur**.
 
 pgAdmin'de olmayan işlere odaklanır:
 
-- **Diyagram**: şemadaki tablo, View ve Materialized View ilişkilerini gösterir. Uzak görünümde çizim sadeleşir; yakınlaşınca kolon ayrıntıları açılır. Metadata dosyasındaki ilişkiler de eklenebilir. SVG ve PNG olarak indirilebilir.
-- **Pano**: veritabanının durumu grafiklerle: sağlık göstergeleri, yapı kalitesi (açıklama, anahtar, FK indeksi payı), en büyük tablolar, okuma şekli, ölü kayıt, yazma yoğunluğu. Sayılar istatistik görünümlerinden gelir, kayıt okunmaz.
-- **Bağımlılık**: kayıt seç, silinirse hangi kayıtların etkileneceğini gör. FK etkileri ve metadata eşleşmeleri ayrı gösterilir.
+- **Diyagram**: şemadaki tablo, View ve Materialized View ilişkilerini gösterir. Çizgi rengi, ana kayıt silinince ne olacağını gösterir; açıklama kutusu bunu anlatır. Uzak görünümde çizim sadeleşir; yakınlaşınca kolon ayrıntıları açılır. Metadata dosyasındaki ilişkiler de eklenebilir. SVG ve PNG olarak indirilebilir.
+- **Pano**: veritabanının durumu grafiklerle: sağlık göstergeleri, yapı kalitesi (açıklama, anahtar, FK indeksi payı), en büyük tablolar, okuma şekli, ölü kayıt, yazma yoğunluğu. Sayılar istatistik görünümlerinden ve katalogdan gelir, kayıt ve dosya boyutu okunmaz; binlerce tabloda da hemen açılır.
+- **Bağımlılık**: kayıt seç, silinirse hangi kayıtların etkileneceğini gör. Silmenin engellenip engellenmediği ve her tabloya ne olacağı yazar. FK etkileri, metadata eşleşmeleri ve bağlı dosyalar (`ilgilitablo` / `ilgilitablo_verikodu`) ayrı gösterilir.
 - Her ekran **yazdırılır** ya da **PDF** iner (A4–A0).
 - `tk_` ile başlayan tapu tabloları baştan gizlidir, tek kutuyla açılır.
 

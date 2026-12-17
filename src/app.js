@@ -134,23 +134,26 @@ function indexView(){
     if(!byTable.has(i.oid))byTable.set(i.oid,[]);
     byTable.get(i.oid).push(i);
   }
+  const group=new Map,add=(oid,cols,type,ok,other)=>{const k=[oid,cols.join(', '),type].join('|');if(!group.has(k))group.set(k,[tn(oid),cols.join(', '),type,ok?'Var':'Yok',new Set]);if(other)group.get(k)[4].add(other)};
   for(const f of diagramRelations().filter(f=>vis(f.child)&&vis(f.parent))){
     for(const [oid,cols,other,otherCols] of [[f.child,f.cc,f.parent,f.pc],[f.parent,f.pc,f.child,f.cc]]){
       const matching=(byTable.get(oid)||[]).filter(i=>['btree','hash'].includes(i.method)&&cols.every(c=>i.keys.slice(0,cols.length).includes(c)));
       const types=new Set(matching.map(i=>i.method==='hash'?'Hash':'B-tree'));if(!types.size)types.add('B-tree');
-      for(const type of types)rows.push([tn(oid),cols.join(', '),type,matching.length?'Var':'Yok',tn(other)+' ('+otherCols.join(', ')+')']);
+      for(const type of types)add(oid,cols,type,matching.length,tn(other)+' ('+otherCols.join(', ')+')');
     }
   }
   for(const g of S.spatial){
     const indexed=(byTable.get(g.oid)||[]).some(i=>i.method==='gist'&&i.keys.includes(g.col));
-    rows.push([(g.schema==='public'?'':g.schema+'.')+g.table,g.col,'GIST',indexed?'Var':'Yok','—']);
+    add(g.oid,[g.col],'GIST',indexed,'');
   }
+  for(const x of group.values())rows.push([x[0],x[1],x[2],x[3],[...x[4]].sort((a,b)=>a.localeCompare(b,'tr')).join('\n')||'—']);
   rows.sort((a,b)=>a[0].localeCompare(b[0],'tr')||a[1].localeCompare(b[1],'tr'));
   $('#main').innerHTML=`<div class="bar"><input id="ixq" type="search" placeholder="Tablo veya kolon" aria-label="Tablo veya kolon"><select id="ixstate" aria-label="İndeks durumu">${opts([['','Tüm durumlar'],['Var','İndeks var'],['Yok','İndeks yok']],'')}</select><select id="ixtype" aria-label="İndeks türü">${opts([['','Tüm türler'],['B-tree','B-tree'],['Hash','Hash'],['GIST','GIST']],'')}</select><span class="sp"></span>${metadataControls()}</div><div id="doc" class="card"></div>`;
   function render(){
     const query=$('#ixq').value.trim().toLowerCase(),status=$('#ixstate').value,type=$('#ixtype').value;
     const match=rows.filter(r=>(!type||type===r[2])&&(!status||status===r[3])&&[r[0],r[1],r[4]].some(v=>v.toLowerCase().includes(query)));
-    $('#doc').innerHTML=match.length?`<table><thead><tr><th>Tablo</th><th>Kolon</th><th>Tür</th><th>İndeks</th><th>İlişkili tablo ve kolonlar</th></tr></thead><tbody>${match.map(([table,col,type,status,other])=>`<tr><td>${esc(table)}</td><td>${esc(col)}</td><td>${type}</td><td><span class="tag ${status==='Var'?'okb':'off'}">${status}</span></td><td>${esc(other)}</td></tr>`).join('')}</tbody></table>`:'<p class="pad">Filtreye uyan indeks kaydı yok.</p>';
+    const miss=match.filter(r=>r[3]==='Yok').length;
+    $('#doc').innerHTML=match.length?`<p class="ix-sum">${nf(match.length)} kolon grubu · ${miss?`<b>${nf(miss)} tanesinde indeks yok</b>`:'hepsinde indeks var'}</p><table><thead><tr><th>Tablo</th><th>Kolon</th><th>Tür</th><th>İndeks</th><th>İlişkili tablo ve kolonlar</th></tr></thead><tbody>${match.map(([table,col,type,status,other])=>`<tr><td>${esc(table)}</td><td>${esc(col)}</td><td>${type}</td><td><span class="tag ${status==='Var'?'okb':'update'}">${status}</span></td><td>${esc(other).replace(/\n/g,'<br>')}</td></tr>`).join('')}</tbody></table>`:'<p class="pad">Filtreye uyan indeks kaydı yok.</p>';
   }
   $('#ixq').oninput=$('#ixstate').onchange=$('#ixtype').onchange=render;
   render();bindMetadata();
@@ -169,7 +172,7 @@ async function load(){
   sel=0;er={...er,schema:'',hops:99,pos:{},vb:null};
   $('#login').hidden=true;$('#login').innerHTML='';$('#app').hidden=false;$('#dbs').innerHTML=opts(S.dbs.map(d=>[d,d]),S.db);info();show(tab)}
 const hub=()=>VT().map(t=>[links(t.oid),t.oid]).sort((a,b)=>b[0]-a[0])[0]?.[1]||0;
-function info(){const n=S.tables.filter(t=>isTk(t.oid)).length;$('#tapu').checked=tapu;$('#tapun').textContent=`(${n})`;$('#info').textContent=`PG ${S.version.split(' ')[0]} · ${S.size} · ${VT().length} tablo`}
+function info(){const n=S.tables.filter(t=>isTk(t.oid)).length;$('#tapu').checked=tapu;$('#tapun').textContent=`(${n})`;$('#info').innerHTML=[`PG ${S.version.split(' ')[0]}`,S.size,`${nf(VT().length)} tablo`].map(x=>`<span>${esc(x)}</span>`).join(' · ')}
 function show(t){tab=t;
   $('#nav').innerHTML=MENU.map(([g,...k])=>`<b>${g}</b>`+k.map(x=>`<button data-t="${x}" class="${x===t?'on':''}"${x===t?' aria-current="page"':''} title="${TABS[x][0]}"><svg viewBox="0 0 24 24"><path d="${TABS[x][2]}"/></svg><span>${TABS[x][0]}</span></button>`).join('')).join('');
   $('#ttl').textContent=TABS[t][0];$('#svg').hidden=$('#png').hidden=t!=='er';closeChooser();$('#chooser').hidden=!LISTED.includes(t);if(LISTED.includes(t))chooserLabel();
@@ -254,15 +257,16 @@ function edgeSvg(N,l,r){
     const ends=meta?'':vw?`<circle cx="${x2}" cy="${y2}" r="2.5" fill="${c}"/>`:(l.uq?bar(x1+sa*8,y1):`<path d="M${x1} ${y1-6}L${x1+sa*10} ${y1}L${x1} ${y1+6}"/>`)+bar(x2+sb*7,y2)+(l.opt?`<circle cx="${x2+sb*14}" cy="${y2}" r="3.5" fill="#fff"/>`:bar(x2+sb*12,y2));
     return `<g stroke="${c}" fill="none" stroke-width="1.6" opacity="${r&&l.p!=sel&&!r.del.has(+l.p)?.25:1}"><title>${esc(l.title||'')}</title><path ${meta?'stroke-dasharray="8 4"':vw?'stroke-dasharray="2 3"':''} d="M${x1} ${y1}C${x1+d1} ${y1} ${x2+d2} ${y2} ${x2} ${y2}"/>${ends}</g>`}
 
-function erSvg(M,viewport=null,detail=true){
-  const {N,L}=M,r=sel&&N[sel]?reach(sel):null;
+// plain: no fading around the selected table (files and print show the whole picture)
+function erSvg(M,viewport=null,detail=true,plain=false){
+  const {N,L}=M,r=!plain&&sel&&N[sel]?reach(sel):null;
   const inView=n=>!viewport||n.x<viewport[0]+viewport[2]&&n.x+W>viewport[0]&&n.y<viewport[1]+viewport[3]&&n.y+n.h>viewport[1];
   const visible=new Set(Object.values(N).filter(inView).map(n=>String(n.o)));
   const head=o=>N[o].v?(VW[o].mat?'#2874b5':'#25865a'):'#ba3840';
   let s=detail?L.map((edge,i)=>visible.has(String(edge.c))&&visible.has(String(edge.p))?`<g data-edge="${i}">${edgeSvg(N,edge,r)}</g>`:'').join(''):
     L.map(edge=>visible.has(String(edge.c))&&visible.has(String(edge.p))?`<path d="M${N[edge.c].x+W/2} ${N[edge.c].y+HH/2}L${N[edge.p].x+W/2} ${N[edge.p].y+HH/2}" stroke="${edge.act==='meta'?'#7795bc':'#b3c5c9'}" stroke-width="2" fill="none"/>`:'').join('');
   for(const o of visible){const n=N[o],t=T[o]||VW[o];
-    s+=`<g class="t" data-o="${o}" transform="translate(${n.x} ${n.y})"><title>${esc(tn(o))}${t.comment?' — '+esc(t.comment):''}</title><rect width="${W}" height="${detail?n.h:HH}" rx="4" fill="#fff" stroke="#a9b4bf"/><rect width="${W}" height="${HH}" rx="4" fill="${head(o)}"/><text class="tn" x="8" y="17">${esc(cut(tn(o),24))}</text>${detail?`<text class="tn" x="${W-8}" y="17" text-anchor="end" style="font-weight:400;font-size:11px">${n.v?(t.mat?'MW':'View'):nf(t.rows)}</text>`:''}`+
+    s+=`<g class="t" data-o="${o}" transform="translate(${n.x} ${n.y})"><title>${esc(tn(o))}${t.comment?' — '+esc(t.comment):''}</title><rect width="${W}" height="${detail?n.h:HH}" rx="4" fill="#fff" stroke="#a9b4bf"/><rect width="${W}" height="${HH}" rx="4" fill="${head(o)}"/><text class="tn" x="8" y="17">${esc(cut(tn(o),24))}</text>${detail?`<text class="tn" x="${W-8}" y="17" text-anchor="end" style="font-weight:400;font-size:11px">${n.v?(t.mat?'MW':'View'):t.rows==null?'':nf(t.rows)}</text>`:''}`+
     (detail?n.cols.map((c,i)=>`<text x="8" y="${HH+i*RH+15}"${c.pk?' style="font-weight:600"':''}>${c.pk?'◆ ':''}${esc(cut(c.n,20))}</text><text class="ty" x="${W-8}" y="${HH+i*RH+15}" text-anchor="end">${esc(cut(c.t.replace('character varying','varchar').replace('timestamp with time zone','timestamptz').replace('timestamp without time zone','timestamp'),13))}${c.nn?'':'?'}</text>`).join(''):'')+'</g>'}
   return s}
 function bounds(N){const v=Object.values(N);if(!v.length)return[0,0,100,100];const x=Math.min(...v.map(n=>n.x))-60,y=Math.min(...v.map(n=>n.y))-20;
@@ -272,7 +276,7 @@ let M;
 function erView(){
   if(!sel)er.hops=99;chooserLabel();er.focus=er.hops===99?0:sel;const sch=[...new Set(VT().map(t=>t.schema))].sort();
   $('#main').innerHTML=`<div class="bar er-bar">${sch.length>1?`<select id="esc" aria-label="Şema">${opts([['','Tüm şemalar'],...sch.map(x=>[x,x])],er.schema)}</select>`:''}<div class="er-actions"><label><input type="checkbox" id="ec"${er.full?' checked':''}>Tüm kolonlar</label>${S.views.length?`<label><input type="checkbox" id="ev"${er.v?' checked':''}>View / Materialized View</label>`:''}<details class="er-options"><summary>Metadata</summary><div>${metadataControls()}</div></details></div></div>
-  <div id="erbox" class="card fill"><svg id="er"></svg><div class="er-legend"><span><i class="er-table"></i>Tablo</span><span><i class="er-mat"></i>Materialized View</span><span><i class="er-view"></i>View</span></div><div id="zoom"><button data-z=".8" aria-label="Yaklaş">+</button><button data-z="1.25" aria-label="Uzaklaş">−</button><button data-z="0" aria-label="Sığdır" data-tip="Sığdır">⤢</button><button data-z="r" aria-label="Varsayılana dön" data-tip="Varsayılana dön">↺</button></div></div><div id="es2" class="card"></div>`;
+  <div id="erbox" class="card fill"><svg id="er"></svg>${erLegend()}<div id="zoom"><button data-z=".8" aria-label="Yaklaş">+</button><button data-z="1.25" aria-label="Uzaklaş">−</button><button data-z="0" aria-label="Sığdır" data-tip="Sığdır">⤢</button><button data-z="r" aria-label="Varsayılana dön" data-tip="Varsayılana dön">↺</button></div></div><div id="es2" class="card"></div>`;
   bindMetadata();
   $('#ec').onchange=()=>{er={...er,full:$('#ec').checked,v:!!$('#ev')?.checked,pos:{},vb:null};erView()};
   if($('#ev'))$('#ev').onchange=$('#ec').onchange;
@@ -302,8 +306,16 @@ function erView(){
   v.addEventListener('wheel',e=>{e.preventDefault();const p=pt(e);zoom(e.deltaY>0?1.15:1/1.15,p.x,p.y)},{passive:false})}
 const erKey=()=>er.hops===99?[er.schema,er.full,er.v,tapu].join('|'):'';
 
-function erFile(){const b=bounds(M.N),w=b[2],h=b[3];
-  return`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${b[0]} ${b[1]} ${w} ${h}" width="${Math.ceil(w)}" height="${Math.ceil(h)}"><style>text{font:12px "Segoe UI",Arial,sans-serif;fill:#18222c}.tn{font-weight:600;fill:#fff}.ty{fill:#5a6775;font-size:11px}</style><rect x="${b[0]}" y="${b[1]}" width="${w}" height="${h}" fill="#fff"/>${erSvg(M)}</svg>`}
+// legend: one list for the screen, the printed page and the downloaded file
+const legendItems=()=>[['b','#ba3840','Tablo'],['b','#2874b5','Materialized View'],['b','#25865a','View'],['l',COL.c,'Birlikte silinir'],['l',COL.n,'Bağı kopar'],['l',COL.a,'Silmeyi engeller'],
+  ...(metadata.links.length?[['l','#4367ad','Metadata','8 4']]:[]),...(er.v?[['l',VC,'View bağı','2 3']]:[])];
+const mark=([k,c,,d])=>k==='b'?`<rect width="10" height="10" rx="3" fill="${c}"/>`:`<path d="M0 5H20" stroke="${c}" stroke-width="2" fill="none"${d?` stroke-dasharray="${d}"`:''}/>`;
+const legendHtml=()=>legendItems().map(i=>`<span><svg width="${i[0]==='b'?10:20}" height="10" aria-hidden="true">${mark(i)}</svg>${esc(i[2])}</span>`).join('');
+const ENDS='Çizgi rengi, ana kayıt silinince bağlı kayda ne olacağını gösterir. Uçlar: çatal çok kayıt, tek çizgi 1:1, çift çizgi ana kayıt zorunlu, halka ana kayıt boş olabilir.';
+const erLegend=()=>`<div class="er-legend">${legendHtml()}${q(ENDS)}</div>`;
+function legendSvg(x,y){let s='';for(const i of legendItems()){const w=i[0]==='b'?10:20;s+=`<g transform="translate(${x} ${y})">${mark(i)}<text x="${w+6}" y="9.5">${esc(i[2])}</text></g>`;x+=w+24+i[2].length*6.6}return s}
+function erFile(){const b=bounds(M.N),w=b[2],h=b[3]+34;
+  return`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${b[0]} ${b[1]} ${w} ${h}" width="${Math.ceil(w)}" height="${Math.ceil(h)}"><style>text{font:12px "Segoe UI",Arial,sans-serif;fill:#18222c}.tn{font-weight:600;fill:#fff}.ty{fill:#5a6775;font-size:11px}</style><rect x="${b[0]}" y="${b[1]}" width="${w}" height="${h}" fill="#fff"/>${erSvg(M,null,true,true)}${legendSvg(b[0]+20,b[1]+b[3]+8)}</svg>`}
 const erName=()=>`${S.db}-diyagram${er.schema?'-'+er.schema:''}${er.focus?'-'+T[er.focus].name:''}`.replace(/[^\w.-]/g,'_');
 function erPng(){return new Promise((resolve,reject)=>{const img=new Image();
   img.onload=()=>{const w=img.width,h=img.height,k=Math.min(2,16000/Math.max(w,h),Math.sqrt(1.2e8/(w*h))),c=document.createElement('canvas');c.width=w*k;c.height=h*k;
@@ -318,7 +330,9 @@ function renderEr(){
 }
 function scheduleErRender(){cancelAnimationFrame(erFrame);erFrame=requestAnimationFrame(renderEr)}
 function draw(){
-  const v=$('#er');if(!er.vb){const b=bounds(M.N),r=v.getBoundingClientRect(),h=Math.max(r.height-40,50),s=Math.min(r.width/b[2],h/b[3],1.25)||1,w=r.width/s;er.vb=[b[0]+b[2]/2-w/2,b[1]+b[3]/2-h/s/2,w,r.height/s]}
+  const v=$('#er');// fit below the legend and clear of the zoom buttons
+  if(!er.vb){const b=bounds(M.N),r=v.getBoundingClientRect(),top=($('.er-legend')?.offsetHeight||0)+20,side=54,aw=Math.max(r.width-2*side,50),ah=Math.max(r.height-top-16,50),s=Math.min(aw/b[2],ah/b[3],1.25)||1;
+    er.vb=[b[0]+b[2]/2-(side+aw/2)/s,b[1]+b[3]/2-(top+ah/2)/s,r.width/s,r.height/s]}
   v.setAttribute('viewBox',er.vb.join(' '));renderEr();const e=$('#es2');e.hidden=!sel;if(!sel)return;
   const related=new Set(diagramRelations().filter(f=>f.child===sel||f.parent===sel).map(f=>f.child===sel?f.parent:f.child)),n=tkN(related);
   e.innerHTML=`<span><b>${esc(tn(sel))}</b> ile ilişkili tablolar</span>${related.size?`<span class="tag update">${related.size} tablo</span>`:'<span class="tag okb">ilişkili tablo yok</span>'}${n?`<span class="dim">${n} tanesi gizli tapu</span>`:''}<span style="flex:1"></span><button id="go">Kayıtlarını aç</button>`;
@@ -326,7 +340,7 @@ function draw(){
 
 function impOpen(){if(im.t!==sel)im=newIm(sel);im.t&&!im.rows?fetchRows():impView()}
 function impView(){
-  const m=$('#main');if(!im.t){m.innerHTML='<p class="empty">Üstteki listeden bir tablo seç</p>';return}
+  const m=$('#main');if(!im.t){m.innerHTML='<div class="empty"><p>Kayıtlarını incelemek için bir tablo seç.</p><button class="go" id="pickt">Tablo seç</button></div>';$('#pickt').onclick=()=>$('#choose').click();return}
   if(im.loading){m.innerHTML=loading('Bağlı kayıtlar inceleniyor','İlişkiler ve eşleşen kayıtlar aranıyor, lütfen bekleyin');return}
   if(im.res){m.innerHTML=`<div class="bar"><button id="ib">← Kayıtlara dön</button><span class="sp"></span></div><div id="doc" class="card pad">${impHtml(im.res)}</div>`;
     $('#ib').onclick=()=>{im.res=null;impView()};if($('#shw'))$('#shw').onclick=()=>$('#tapu').click();
@@ -354,10 +368,11 @@ function openColumnFilter(button,col){
 function grid(){const g=$('#grid'),r=im.rows;if(!r){g.innerHTML=loading();return}
   const cols=r.cols||T[im.t].cols.map(c=>c.n);
   const on=x=>im.keys.has(JSON.stringify(x.key));
-  g.innerHTML=`<table><thead><tr><th style="width:1%"></th>${cols.map((c,i)=>`<th>${esc(c)} <button type="button" data-col="${i}" class="col-filter${im.conds.some(f=>f.col===c)?' active':''}" aria-label="${esc(c)} filtresi" title="Kolonu filtrele"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true"><path d="M2 3h12L9 9v4l-2 1V9z"/></svg></button></th>`).join('')}</tr></thead><tbody>${(r.rows||[]).map((x,i)=>`<tr data-i="${i}" class="${on(x)?'on':''}"><td><input type="checkbox" aria-label="Satır ${i+1}"${on(x)?' checked':''}></td>${x.v.map(v=>`<td>${v==null?'<span class="dim">–</span>':esc(v)}</td>`).join('')}</tr>`).join('')}</tbody></table>${r.error?`<p class="pad">${esc(r.error)}</p>`:r.rows.length?'':'<p class="dim pad">Kayıt yok</p>'}`;
-  g.onclick=e=>{const b=e.target.closest('[data-col]');if(b){openColumnFilter(b,cols[+b.dataset.col]);return}const t=e.target.closest('tr[data-i]');if(!t)return;const v=r.rows[t.dataset.i].key,k=JSON.stringify(v),o=!im.keys.has(k);o?im.keys.set(k,v):im.keys.delete(k);t.className=o?'on':'';t.querySelector('input').checked=o;act()};act()}
+  g.innerHTML=`<table><thead><tr><th style="width:1%"><input type="checkbox" id="all" aria-label="Görünen kayıtların hepsini seç"${r.rows?.length&&r.rows.every(on)?' checked':''}${r.rows?.length?'':' disabled'}></th>${cols.map((c,i)=>`<th>${esc(c)} <button type="button" data-col="${i}" class="col-filter${im.conds.some(f=>f.col===c)?' active':''}" aria-label="${esc(c)} filtresi" title="Kolonu filtrele"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true"><path d="M2 3h12L9 9v4l-2 1V9z"/></svg></button></th>`).join('')}</tr></thead><tbody>${(r.rows||[]).map((x,i)=>`<tr data-i="${i}" class="${on(x)?'on':''}"><td><input type="checkbox" aria-label="Satır ${i+1}"${on(x)?' checked':''}></td>${x.v.map(v=>`<td>${v==null?'<span class="dim">–</span>':esc(v)}</td>`).join('')}</tr>`).join('')}</tbody></table>${r.error?`<p class="pad">${esc(r.error)}</p>`:r.rows.length?'':'<p class="dim pad">Kayıt yok</p>'}`;
+  g.onclick=e=>{if(e.target.id==='all'){const v=e.target.checked;for(const x of r.rows){const k=JSON.stringify(x.key);v?im.keys.set(k,x.key):im.keys.delete(k)}g.querySelectorAll('tbody tr').forEach(t=>{t.className=v?'on':'';t.querySelector('input').checked=v});act();return}
+    const b=e.target.closest('[data-col]');if(b){openColumnFilter(b,cols[+b.dataset.col]);return}const t=e.target.closest('tr[data-i]');if(!t)return;const v=r.rows[t.dataset.i].key,k=JSON.stringify(v),o=!im.keys.has(k);o?im.keys.set(k,v):im.keys.delete(k);t.className=o?'on':'';t.querySelector('input').checked=o;$('#all').checked=r.rows.every(on);act()};act()}
 function act(){const n=im.keys.size,r=im.rows;
-  $('#act').innerHTML=`<button class="go" id="ig"${n?'':' disabled'}>Silersem ne olur?</button><span class="dim">${n?`${n} kayıt seçili`:'Kayıt seç'}</span><span style="flex:1"></span><span class="dim">${r.rows?.length>99?'İlk 100 kayıt':''}</span>`;
+  $('#act').innerHTML=`<button class="go" id="ig"${n?'':' disabled'}>Silersem ne olur?</button><span class="dim">${n?`${n} kayıt seçili`:'Kayıt seç'}</span><span style="flex:1"></span><span class="dim">${r.rows?.length>99?`İlk 100 kayıt gösteriliyor ${q('Aradığın kayıt yoksa kolon başlığındaki filtreyle daralt.')}`:''}</span>`;
   $('#ig').onclick=()=>impact({keys:[...im.keys.values()]},[...im.keys.values()].map(k=>keyText(r.pk,k)).join(' | '));
 }
 async function fetchRows() {
@@ -421,15 +436,24 @@ const impact = run(async (selection, label) => {
     current.label=label;current.res=result;
   }finally{if(im===current&&id===current.impactId){current.loading=false;if(tab==='imp')impView()}}
 });
+// what the server decided for each linked row, worst first
+const ST={block:['block','Silmeyi engeller'],manual:['manual','Önce elle silinmeli'],delete:['delete','Birlikte silinir'],update:['update','Bağı kopar']},STO=Object.keys(ST);
+function verdictHtml(r){
+  const of=s=>r.edges.filter(e=>e.status===s),cnt=a=>a.reduce((x,e)=>x+e.count,0);
+  const names=a=>{const v=[...new Set(a.filter(e=>vis(e.to)).map(e=>tn(e.to)))],h=new Set(a.filter(e=>!vis(e.to)).map(e=>e.to)).size;return v.join(', ')+(h?`${v.length?' ve ':''}${h} gizli tapu tablosu`:'')};
+  if(r.verdict==='blocked'){const b=of('block');return`<div class="verdict delete">Silinemez<small>${esc(names(b))} silmeyi engelliyor (${nf(cnt(b))} kayıt). Silmek için önce ${nf(r.manual)} kayıt elle silinmeli.</small></div>`}
+  if(r.verdict==='unknown')return'<div class="verdict update">Tam hesaplanamadı<small>Çok sayıda bağ var, sonuç eksik olabilir. Seçimi daraltıp yeniden dene.</small></div>';
+  return`<div class="verdict okb">Silinebilir<small>${r.deleted?`${nf(r.deleted)} kayıt birlikte silinir`:'Başka kayıt silinmez'}${r.updated?`, ${nf(r.updated)} kayıtta bağ kopar (değeri boşalır)`:''}.</small></div>`}
 function impHtml(r){
   if(!r.selected)return'<p>Seçime uyan kayıt yok</p>';
   const visible=r.edges.filter(e=>vis(e.to)),hidden=r.edges.filter(e=>!vis(e.to));
-  const item=(name,count,cols,rows,more)=>`<details class="impact-item"><summary><span><b>${esc(name)}</b><small>${nf(count)} kayıt etkilenir</small></span><span class="impact-arrow">⌄</span></summary><div class="scroll">${tbl(cols,rows)}${more?`<p class="dim pad">İlk ${rows.length} kayıt gösteriliyor</p>`:''}</div></details>`;
-  const fk=visible.map(e=>item(tn(e.to),e.count,e.cols,e.rows,e.count>e.rows.length)).join('');
-  const meta=(r.metadata||[]).map(e=>item(tn(e.to),e.rows.length,e.cols,e.rows,e.more)).join('');
-  const fl=r.files||{},fh=(fl.hits||[]).filter(e=>e.error||vis(e.to)),files=fh.map(e=>e.error?`<p class="impact-trigger"><b>${esc(tn(e.to))}</b>: ${esc(why(e.error))}</p>`:item(tn(e.to),e.count,e.cols,e.rows,e.count>e.rows.length)).join('')+(fl.error?`<p class="impact-trigger">${esc(fl.error)}</p>`:fl.skip?`<p class="dim">${esc(fl.skip)}</p>`:'');
+  const item=(name,count,cols,rows,more,tag='',note='')=>`<details class="impact-item"><summary><span><b>${esc(name)}</b>${tag}<small>${nf(count)} kayıt${note}</small></span><span class="impact-arrow" aria-hidden="true"></span></summary><div class="scroll">${tbl(cols,rows)}${more?`<p class="dim pad">İlk ${rows.length} kayıt gösteriliyor</p>`:''}</div></details>`;
+  const fk=[...visible].sort((a,b)=>STO.indexOf(a.status)-STO.indexOf(b.status)||tn(a.to).localeCompare(tn(b.to),'tr')).map(e=>{const s=ST[e.status]||['off',e.status];
+    return item(tn(e.to),e.count,e.cols,e.rows,e.count>e.rows.length,` <span class="tag ${s[0]}">${s[1]}</span>`,e.from!==r.root?` · ${esc(tn(e.from))} kaydı üzerinden`:'')}).join('');
+  const meta=(r.metadata||[]).map(e=>item(tn(e.to),e.rows.length,e.cols,e.rows,e.more,'',' eşleşir')).join('');
+  const fl=r.files||{},fh=(fl.hits||[]).filter(e=>e.error||vis(e.to)),files=fh.map(e=>e.error?`<p class="impact-trigger"><b>${esc(tn(e.to))}</b>: ${esc(why(e.error))}</p>`:item(tn(e.to),e.count,e.cols,e.rows,e.count>e.rows.length,'',' eşleşir')).join('')+(fl.error?`<p class="impact-trigger">${esc(fl.error)}</p>`:fl.skip?`<p class="dim">${esc(fl.skip)}</p>`:'');
   return`<div class="impact-head"><div><h2>${esc(tn(r.root))}</h2><p class="dim">${esc(cut(im.label,300))} · ${nf(r.selected)} seçili kayıt</p></div><span class="impact-total">${nf(visible.reduce((a,e)=>a+e.count,0)+(r.metadata||[]).reduce((a,e)=>a+e.rows.length,0)+fh.reduce((a,e)=>a+(e.count||0),0))} ilişkili kayıt</span></div>
-  ${r.truncated?'<p class="dim">Çok sayıda bağlantı bulundu; sonuçların bir bölümü gösteriliyor.</p>':''}
+  ${verdictHtml(r)}${r.truncated&&r.verdict!=='unknown'?'<p class="dim">Çok sayıda bağlantı bulundu; sonuçların bir bölümü gösteriliyor.</p>':''}
   ${fk?`<h3>Etkilenen kayıtlar</h3><div class="impact-list">${fk}</div>`:''}
   ${meta?`<h3>Metadata ilişkileri</h3><div class="impact-list">${meta}</div>`:''}
   ${files?`<h3>Bağlı dosyalar ${q('ilgilitablo bu tablonun adı (yapi ya da YAPI), ilgilitablo_verikodu seçili kaydın anahtarı olan kayıtlar.')}</h3><div class="impact-list">${files}</div>`:''}
@@ -467,7 +491,7 @@ function dashHtml(st){
   const tabs=VT(),cols=tabs.flatMap(t=>t.cols),linked=new Set(S.fks.flatMap(f=>[f.child,f.parent])),noPk=st.nopk.filter(o=>T[o]&&vis(o)).length;
   const qa=[['Açıklaması olan tablo',pct(tabs.filter(t=>t.comment).length,tabs.length),'COMMENT ON TABLE ile yazılır.'],['Açıklaması olan kolon',pct(cols.filter(c=>c.c).length,cols.length),''],
     ['Anahtarı olan tablo',pct(tabs.length-noPk,tabs.length),'Anahtarsız tabloda tek kayıt güvenle seçilemez.'],['İndeksi olan FK',pct(S.fks.length-st.fknoidx,S.fks.length),'İndeksi olmayan FK, ana kayıt silinirken tabloyu baştan sona tarar.']];
-  const tile=(l,v)=>`<div class="tile"><span>${l}</span><b>${v}</b></div>`,row=(t,v)=>({o:t.oid,label:t.schema==='public'?t.rel:t.name,v});
+  const tile=(l,v)=>`<div class="tile"><span>${l}</span><b>${v}</b></div>`,row=(t,v)=>({o:t.oid,label:T[t.oid]?tn(t.oid):t.rel,v});
   const sch=Object.entries(ts.reduce((a,t)=>(a[t.schema]=(a[t.schema]||0)+t.data+t.toast+t.index,a),{}));
   const box=(h,n,b)=>`<section class="box"><h3>${h}</h3><p class="dim">${n}</p>${b}</section>`;
   return`<div class="tiles">${tile('Veritabanı',esc(S.size))}${tile('Tablo',nf(tabs.length))}${tile('Kayıt ~',nf(sum(ts,t=>t.live)))}${tile('Veri',B(sum(ts,t=>t.data+t.toast)))}${tile('İndeks',B(sum(ts,t=>t.index)))}${tile('View',nf(S.views.filter(v=>!v.mat).length))}${tile('Materialized View',nf(S.views.filter(v=>v.mat).length))}${tile('FK bağı',nf(S.fks.length))}</div>
@@ -491,7 +515,7 @@ function catalogTables(){
   return VT().filter(t=>(!catalog.schema||t.schema===catalog.schema)&&(!term||
     [t.name,t.schema+'.'+t.name].some(value=>value?.toLowerCase().includes(term))));
 }
-function catalogTable(rows){return `<table class="catalog-table"><thead><tr><th>Şema</th><th>Tablo</th><th class="num" title="PostgreSQL pg_class.reltuples istatistiği. ANALYZE ve VACUUM ile güncellenir.">Tahmini kayıt sayısı</th></tr></thead><tbody>${rows.map(t=>`<tr><td>${esc(t.schema)}</td><td>${esc(t.name)}</td><td class="num">${nf(t.rows)}</td></tr>`).join('')}</tbody></table>`}
+function catalogTable(rows){return `<table class="catalog-table"><thead><tr><th>Şema</th><th>Tablo</th><th class="num" title="PostgreSQL pg_class.reltuples istatistiği. ANALYZE ve VACUUM ile güncellenir.">Tahmini kayıt sayısı</th></tr></thead><tbody>${rows.map(t=>`<tr><td>${esc(t.schema)}</td><td>${esc(t.name)}</td><td class="num">${t.rows==null?'<span class="dim" data-tip="Bu tabloda henüz istatistik yok (ANALYZE çalışmamış).">–</span>':nf(t.rows)}</td></tr>`).join('')}</tbody></table>`}
 function catalogList(){
   const tables=catalogTables(),pageSize=50;
   catalog.page=Math.min(catalog.page,Math.max(0,Math.ceil(tables.length/pageSize)-1));
@@ -519,7 +543,7 @@ const MM={A4:[210,297],A3:[297,420],A2:[420,594],A1:[594,841],A0:[841,1189]};
 function report(){
   let body,[w,h]=MM[paper];
   if(tab==='er'){const b=bounds(M.N);if(b[2]>b[3])[w,h]=[h,w];
-    body=`<svg viewBox="${b.join(' ')}" style="display:block;width:${w-20}mm;height:${h-46}mm;margin-top:2mm">${erSvg(M)}</svg>`}
+    body=`<svg viewBox="${b.join(' ')}" style="display:block;width:${w-20}mm;height:${h-54}mm;margin-top:2mm">${erSvg(M,null,true,true)}</svg><div class="legend" style="margin-top:3mm">${legendHtml()}</div>`}
   else if(tab==='dict')body=catalogTable(catalogTables());
   else{const d=$('#doc')?.cloneNode(true);if(!d||!d.innerText.trim())throw Error('Önce bir sonuç aç');d.querySelectorAll('[data-more]').forEach(x=>x.textContent=', '+x.dataset.tip);d.querySelectorAll('.noprint,.q').forEach(x=>x.remove());d.querySelectorAll('details').forEach(x=>x.open=true);body=d.innerHTML}
   return`<!doctype html><html lang="tr"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline'"><title>${esc(S.db)} - ${TABS[tab][0]}</title><style>${$('#shared').textContent}

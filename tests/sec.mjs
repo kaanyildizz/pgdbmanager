@@ -46,6 +46,8 @@ ok('XSS çalışmadı', x.pwn === undefined && x.img === 0, JSON.stringify(x));
 ok('CSP sonradan eklenen kodu durdurur', (await js(`document.body.insertAdjacentHTML('beforeend','<img src=x onerror="window.PWN2=1">');const q=document.createElement('script');q.textContent='window.PWN2=1';document.body.append(q);await ww(500);return window.PWN2===undefined`)) === true);
 ok('dış ağa istek çıkamaz', (await js(`try{await fetch('https://example.com');return false}catch{return true}`)) === true);
 ok('başka sayfaya gidemez', (await js(`location.href='https://example.com/';await ww(1500);return location.host`)) === 'app.localhost');
+const vd = await js(`sel=S.tables.find(t=>t.name==='customers'&&t.schema==='public').oid;im=newIm(sel);show('imp');await fetchRows();const k=im.rows.rows.find(r=>r.v[0]==='1').key;await impact({keys:[k]},'customers 1');return [$('.verdict')?.firstChild?.textContent,[...document.querySelectorAll('.impact-item summary')].find(s=>s.innerText.startsWith('invoices'))?.querySelector('.tag')?.textContent]`);
+ok('bağımlılık kararı ekranda: silinemez, engelleyen tablo', vd?.[0] === 'Silinemez' && vd?.[1] === 'Silmeyi engeller', JSON.stringify(vd));
 // 4 real delete against forecast, then undo
 const names = psql(`select format('%I.%I',n.nspname,relname) from pg_class c join pg_namespace n on n.oid=relnamespace where relkind in('r','p') and not relispartition and nspname !~ '^pg_|^info' and relname !~ '^(spatial_ref|sil)'`).out.split(/\r?\n/);
 const snap = () => psql(names.map(q => `select '${q.replace(/'/g, "''")}', t::text from ${q} t order by 2;`).join('\n')).out, cnt = () => +psql('select ' + names.map(q => `(select count(*) from ${q})`).join('+')).out;
