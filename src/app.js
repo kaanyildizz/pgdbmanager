@@ -14,7 +14,7 @@ let er={schema:'',focus:0,hops:1,full:false,v:false,pos:{},vb:null};
 const erMem=new Map;// dragged layout per view of the whole schema, this session only
 function newIm(table = 0) {
   return {
-    t: table, conds: [], rows: null, keys: new Map(),
+    t: table, conds: [], rows: null, keys: new Map(), vals: new Map(), page: 0, sort: null,
     res: null, label: '', loadId: 0, impactId: 0, loading: false
   };
 }
@@ -114,6 +114,23 @@ function readRelations(xml){
   }
   return {links,skipped};
 }
+// Metadata links and dragged layouts are kept on this computer per server, user and database.
+// Kept by table name, not oid: a table made again keeps its place. The .config file itself is not kept.
+const memKey=()=>{try{const l=JSON.parse(localStorage.conn||'{}');return'pgm|'+[l.host,l.port,l.user,S.db].join('|')}catch{return''}};
+const objName=o=>{const t=T[o]||VW[o];return t?t.schema+'.'+t.name:''};
+function memGet(){try{return JSON.parse(localStorage[memKey()]||'{}')}catch{return{}}}
+function memPut(m){try{localStorage[memKey()]=JSON.stringify(m)}catch{}}// storage full: work on without it
+function keepLayout(){const m=memGet();m.layout={};
+  for(const [k,p] of erMem){const v=Object.entries(p).map(([o,x])=>[objName(o),[Math.round(x.x),Math.round(x.y)]]).filter(([n])=>n);if(v.length)m.layout[k]=Object.fromEntries(v)}
+  memPut(m)}
+function keepMeta(){const m=memGet();
+  if(metadata.file)m.meta={file:metadata.file,skipped:metadata.skipped,links:metadata.links.map(f=>({c:objName(f.child),p:objName(f.parent),cc:f.cc,pc:f.pc}))};else delete m.meta;
+  memPut(m)}
+function restoreMem(){const m=memGet(),byName=new Map([...S.tables,...S.views].map(t=>[t.schema+'.'+t.name,t.oid])),fk=new Set(S.fks.map(relationKey));
+  const has=(o,cols)=>cols.every(c=>T[o].cols.some(x=>x.n===c));
+  if(m.meta?.links){const links=m.meta.links.map(f=>({child:byName.get(f.c),parent:byName.get(f.p),cc:f.cc,pc:f.pc,act:'meta'})).filter(f=>T[f.child]&&T[f.parent]&&has(f.child,f.cc)&&has(f.parent,f.pc)&&!fk.has(relationKey(f)));
+    metadata={links,file:m.meta.file,skipped:m.meta.skipped+m.meta.links.length-links.length}}
+  for(const [k,p] of Object.entries(m.layout||{})){const pos={};for(const [n,[x,y]] of Object.entries(p)){const o=byName.get(n);if(o!=null)pos[o]={x,y}}erMem.set(k,pos)}}
 function metadataControls(){
   return `<label class="btn" for="meta-file">Metadata yükle</label><input id="meta-file" type="file" accept=".config,.xml" class="meta-input" aria-label="Metadata yükle">${metadata.file?`<span class="dim">${esc(metadata.file)} · ${metadata.links.length} ek bağ · ${metadata.skipped} eşleşmeyen koşul</span><button id="meta-clear">Kaldır</button>`:''}`;
 }
@@ -123,11 +140,12 @@ function bindMetadata(){
     const file=input.files[0];if(!file)return;
     try{
       const xml=await file.text();if(S!==schema||!input.isConnected)return;
-      metadata={...readRelations(xml),file:file.name};er.pos={};er.vb=null;erMem.clear();show(tab);
+      metadata={...readRelations(xml),file:file.name};er.pos={};er.vb=null;erMem.clear();keepMeta();keepLayout();show(tab);
     }catch(e){msg(e.message,1);input.value=''}
   };
-  if($('#meta-clear'))$('#meta-clear').onclick=()=>{metadata={links:[],file:'',skipped:0};er.pos={};er.vb=null;erMem.clear();show(tab)};
+  if($('#meta-clear'))$('#meta-clear').onclick=()=>{metadata={links:[],file:'',skipped:0};er.pos={};er.vb=null;erMem.clear();keepMeta();keepLayout();show(tab)};
 }
+let IXR=null;// index rows as filtered on screen, for Excel
 function indexView(){
   const byTable=new Map(),rows=[];
   for(const i of S.indexes){
@@ -152,7 +170,7 @@ function indexView(){
   function render(){
     const query=$('#ixq').value.trim().toLowerCase(),status=$('#ixstate').value,type=$('#ixtype').value;
     const match=rows.filter(r=>(!type||type===r[2])&&(!status||status===r[3])&&[r[0],r[1],r[4]].some(v=>v.toLowerCase().includes(query)));
-    const miss=match.filter(r=>r[3]==='Yok').length;
+    const miss=match.filter(r=>r[3]==='Yok').length;IXR=match;
     $('#doc').innerHTML=match.length?`<p class="ix-sum">${nf(match.length)} kolon grubu · ${miss?`<b>${nf(miss)} tanesinde indeks yok</b>`:'hepsinde indeks var'}</p><table><thead><tr><th>Tablo</th><th>Kolon</th><th>Tür</th><th>İndeks</th><th>İlişkili tablo ve kolonlar</th></tr></thead><tbody>${match.map(([table,col,type,status,other])=>`<tr><td>${esc(table)}</td><td>${esc(col)}</td><td>${type}</td><td><span class="tag ${status==='Var'?'okb':'update'}">${status}</span></td><td>${esc(other).replace(/\n/g,'<br>')}</td></tr>`).join('')}</tbody></table>`:'<p class="pad">Filtreye uyan indeks kaydı yok.</p>';
   }
   $('#ixq').oninput=$('#ixstate').onchange=$('#ixtype').onchange=render;
@@ -163,7 +181,7 @@ let catalog={schema:'',query:'',page:0};
 const links=o=>diagramRelations().filter(f=>(f.child===o||f.parent===o)&&vis(f.child)&&vis(f.parent)).length;
 async function load(){
   S=await api('schema');T=Object.fromEntries(S.tables.map(t=>[t.oid,t]));VW=Object.fromEntries(S.views.map(v=>[v.oid,v]));erMem.clear();metadata={links:[],file:'',skipped:0};
-  S.fks=S.fks.filter(f=>T[f.child]&&T[f.parent]);DS=null;catalog={schema:'',query:'',page:0};im=newIm();guess=null;
+  S.fks=S.fks.filter(f=>T[f.child]&&T[f.parent]);DS=null;catalog={schema:'',query:'',page:0};im=newIm();guess=null;restoreMem();
   fkByParent = new Map();
   for (const fk of S.fks) {
     if (!fkByParent.has(fk.parent)) fkByParent.set(fk.parent, []);
@@ -175,7 +193,7 @@ const hub=()=>VT().map(t=>[links(t.oid),t.oid]).sort((a,b)=>b[0]-a[0])[0]?.[1]||
 function info(){const n=S.tables.filter(t=>isTk(t.oid)).length;$('#tapu').checked=tapu;$('#tapun').textContent=`(${n})`;$('#info').innerHTML=[`PG ${S.version.split(' ')[0]}`,S.size,`${nf(VT().length)} tablo`].map(x=>`<span>${esc(x)}</span>`).join(' · ')}
 function show(t){tab=t;
   $('#nav').innerHTML=MENU.map(([g,...k])=>`<b>${g}</b>`+k.map(x=>`<button data-t="${x}" class="${x===t?'on':''}"${x===t?' aria-current="page"':''} title="${TABS[x][0]}"><svg viewBox="0 0 24 24"><path d="${TABS[x][2]}"/></svg><span>${TABS[x][0]}</span></button>`).join('')).join('');
-  $('#ttl').textContent=TABS[t][0];$('#svg').hidden=$('#png').hidden=t!=='er';closeChooser();$('#chooser').hidden=!LISTED.includes(t);if(LISTED.includes(t))chooserLabel();
+  $('#ttl').textContent=TABS[t][0];$('#svg').hidden=$('#png').hidden=t!=='er';$('#xlsx').hidden=t==='er';closeChooser();$('#chooser').hidden=!LISTED.includes(t);if(LISTED.includes(t))chooserLabel();
   ({er:erView,imp:impOpen,dict:dictView,idx:indexView,dash:dashView})[t]()}
 function chooserLabel(){$('#choose').textContent=(tab==='er'&&er.hops===99?'Tüm tablolar':sel?tn(sel):'Tablo seç')+' ▾'}
 function closeChooser(){$('#list').hidden=true;$('#choose').setAttribute('aria-expanded','false')}
@@ -262,9 +280,12 @@ function erSvg(M,viewport=null,detail=true,plain=false){
   const {N,L}=M,r=!plain&&sel&&N[sel]?reach(sel):null;
   const inView=n=>!viewport||n.x<viewport[0]+viewport[2]&&n.x+W>viewport[0]&&n.y<viewport[1]+viewport[3]&&n.y+n.h>viewport[1];
   const visible=new Set(Object.values(N).filter(inView).map(n=>String(n.o)));
+  // a printed part shows every line that crosses it, also from tables on other parts
+  const near=e=>{const a=N[e.c],b=N[e.p];return a&&b&&Math.min(a.x,b.x)<viewport[0]+viewport[2]&&Math.max(a.x,b.x)+W>viewport[0]&&Math.min(a.y,b.y)<viewport[1]+viewport[3]&&Math.max(a.y+a.h,b.y+b.h)>viewport[1]};
+  const shown=e=>plain&&viewport?near(e):visible.has(String(e.c))&&visible.has(String(e.p));
   const head=o=>N[o].v?(VW[o].mat?'#2874b5':'#25865a'):'#ba3840';
-  let s=detail?L.map((edge,i)=>visible.has(String(edge.c))&&visible.has(String(edge.p))?`<g data-edge="${i}">${edgeSvg(N,edge,r)}</g>`:'').join(''):
-    L.map(edge=>visible.has(String(edge.c))&&visible.has(String(edge.p))?`<path d="M${N[edge.c].x+W/2} ${N[edge.c].y+HH/2}L${N[edge.p].x+W/2} ${N[edge.p].y+HH/2}" stroke="${edge.act==='meta'?'#7795bc':'#b3c5c9'}" stroke-width="2" fill="none"/>`:'').join('');
+  let s=detail?L.map((edge,i)=>shown(edge)?`<g data-edge="${i}">${edgeSvg(N,edge,r)}</g>`:'').join(''):
+    L.map(edge=>shown(edge)?`<path d="M${N[edge.c].x+W/2} ${N[edge.c].y+HH/2}L${N[edge.p].x+W/2} ${N[edge.p].y+HH/2}" stroke="${edge.act==='meta'?'#7795bc':'#b3c5c9'}" stroke-width="2" fill="none"/>`:'').join('');
   for(const o of visible){const n=N[o],t=T[o]||VW[o];
     s+=`<g class="t" data-o="${o}" transform="translate(${n.x} ${n.y})"><title>${esc(tn(o))}${t.comment?' — '+esc(t.comment):''}</title><rect width="${W}" height="${detail?n.h:HH}" rx="4" fill="#fff" stroke="#a9b4bf"/><rect width="${W}" height="${HH}" rx="4" fill="${head(o)}"/><text class="tn" x="8" y="17">${esc(cut(tn(o),24))}</text>${detail?`<text class="tn" x="${W-8}" y="17" text-anchor="end" style="font-weight:400;font-size:11px">${n.v?(t.mat?'MW':'View'):t.rows==null?'':nf(t.rows)}</text>`:''}`+
     (detail?n.cols.map((c,i)=>`<text x="8" y="${HH+i*RH+15}"${c.pk?' style="font-weight:600"':''}>${c.pk?'◆ ':''}${esc(cut(c.n,20))}</text><text class="ty" x="${W-8}" y="${HH+i*RH+15}" text-anchor="end">${esc(cut(c.t.replace('character varying','varchar').replace('timestamp with time zone','timestamptz').replace('timestamp without time zone','timestamp'),13))}${c.nn?'':'?'}</text>`).join(''):'')+'</g>'}
@@ -286,7 +307,7 @@ function erView(){
   M=erModel();draw();
   const v=$('#er');let d;const pt=e=>new DOMPoint(e.clientX,e.clientY).matrixTransform(v.getScreenCTM().inverse());
   const zoom=(k,x,y)=>{const b=er.vb;er.vb=[x-(x-b[0])*k,y-(y-b[1])*k,b[2]*k,b[3]*k];v.setAttribute('viewBox',er.vb.join(' '));scheduleErRender()};
-  $('#zoom').onclick=e=>{const z=e.target.dataset.z;if(z==='0'){er.vb=null;draw()}else if(z==='r'){er.pos={};if(erKey())erMem.set(erKey(),er.pos);er.vb=null;M=erModel();draw()}else if(z){const b=er.vb;zoom(+z,b[0]+b[2]/2,b[1]+b[3]/2)}};
+  $('#zoom').onclick=e=>{const z=e.target.dataset.z;if(z==='0'){er.vb=null;draw()}else if(z==='r'){er.pos={};if(erKey()){erMem.set(erKey(),er.pos);keepLayout()}er.vb=null;M=erModel();draw()}else if(z){const b=er.vb;zoom(+z,b[0]+b[2]/2,b[1]+b[3]/2)}};
   v.onpointerdown=e=>{if(!e.isPrimary||e.button!==0)return;e.preventDefault();const g=e.target.closest('.t');const node=g&&M.N[g.dataset.o];
     const edges=[];
     if(node)M.L.forEach((edge,index)=>{
@@ -302,7 +323,7 @@ function erView(){
       }
     }else{er.vb[0]-=dx;er.vb[1]-=dy;v.setAttribute('viewBox',er.vb.join(' '))}};
   v.onpointercancel=v.onlostpointercapture=()=>{d=null;scheduleErRender()};
-  v.onpointerup=()=>{const x=d;d=null;if(!x)return;if(x.mv){scheduleErRender();return}if(x.g?.v)return;if(er.hops===99){sel=x.g&&x.g.o!=sel?+x.g.o:0;list();draw()}else if(x.g&&x.g.o!=sel)pick(x.g.o)};
+  v.onpointerup=()=>{const x=d;d=null;if(!x)return;if(x.mv){scheduleErRender();if(x.g&&erKey())keepLayout();return}if(x.g?.v)return;if(er.hops===99){sel=x.g&&x.g.o!=sel?+x.g.o:0;list();draw()}else if(x.g&&x.g.o!=sel)pick(x.g.o)};
   v.addEventListener('wheel',e=>{e.preventDefault();const p=pt(e);zoom(e.deltaY>0?1.15:1/1.15,p.x,p.y)},{passive:false})}
 const erKey=()=>er.hops===99?[er.schema,er.full,er.v,tapu].join('|'):'';
 
@@ -365,28 +386,40 @@ function openColumnFilter(button,col){
   popup.querySelector('input:not([hidden]),select')?.focus();
 }
 
+// geometry, bytea and the like: the server neither sorts nor searches them
+const NOSORT=/(^|\.)(geometry|geography|raster|topogeometry|bytea|tsvector)\b/;
+function selRow(x,o){const k=JSON.stringify(x.key);if(o){im.keys.set(k,x.key);im.vals.set(k,x.v)}else{im.keys.delete(k);im.vals.delete(k)}}
+function sortHead(c){const s=im.sort?.col===c?im.sort:null,ty=T[im.t]?.cols.find(x=>x.n===c)?.t||'';
+  if(NOSORT.test(ty))return esc(c);
+  return`<button type="button" class="sort${s?' on':''}" data-sort="${esc(c)}" title="${s?(s.desc?'Sıralamayı kaldır':'Azalan sırala'):'Artan sırala'}">${esc(c)}<span aria-hidden="true">${s?(s.desc?' ▼':' ▲'):''}</span></button>`}
 function grid(){const g=$('#grid'),r=im.rows;if(!r){g.innerHTML=loading();return}
   const cols=r.cols||T[im.t].cols.map(c=>c.n);
   const on=x=>im.keys.has(JSON.stringify(x.key));
-  g.innerHTML=`<table><thead><tr><th style="width:1%"><input type="checkbox" id="all" aria-label="Görünen kayıtların hepsini seç"${r.rows?.length&&r.rows.every(on)?' checked':''}${r.rows?.length?'':' disabled'}></th>${cols.map((c,i)=>`<th>${esc(c)} <button type="button" data-col="${i}" class="col-filter${im.conds.some(f=>f.col===c)?' active':''}" aria-label="${esc(c)} filtresi" title="Kolonu filtrele"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true"><path d="M2 3h12L9 9v4l-2 1V9z"/></svg></button></th>`).join('')}</tr></thead><tbody>${(r.rows||[]).map((x,i)=>`<tr data-i="${i}" class="${on(x)?'on':''}"><td><input type="checkbox" aria-label="Satır ${i+1}"${on(x)?' checked':''}></td>${x.v.map(v=>`<td>${v==null?'<span class="dim">–</span>':esc(v)}</td>`).join('')}</tr>`).join('')}</tbody></table>${r.error?`<p class="pad">${esc(r.error)}</p>`:r.rows.length?'':'<p class="dim pad">Kayıt yok</p>'}`;
-  g.onclick=e=>{if(e.target.id==='all'){const v=e.target.checked;for(const x of r.rows){const k=JSON.stringify(x.key);v?im.keys.set(k,x.key):im.keys.delete(k)}g.querySelectorAll('tbody tr').forEach(t=>{t.className=v?'on':'';t.querySelector('input').checked=v});act();return}
-    const b=e.target.closest('[data-col]');if(b){openColumnFilter(b,cols[+b.dataset.col]);return}const t=e.target.closest('tr[data-i]');if(!t)return;const v=r.rows[t.dataset.i].key,k=JSON.stringify(v),o=!im.keys.has(k);o?im.keys.set(k,v):im.keys.delete(k);t.className=o?'on':'';t.querySelector('input').checked=o;$('#all').checked=r.rows.every(on);act()};act()}
+  g.innerHTML=`<table><thead><tr><th style="width:1%"><input type="checkbox" id="all" aria-label="Görünen kayıtların hepsini seç"${r.rows?.length&&r.rows.every(on)?' checked':''}${r.rows?.length?'':' disabled'}></th>${cols.map((c,i)=>`<th${im.sort?.col===c?` aria-sort="${im.sort.desc?'descending':'ascending'}"`:''}>${sortHead(c)} <button type="button" data-col="${i}" class="col-filter${im.conds.some(f=>f.col===c)?' active':''}" aria-label="${esc(c)} filtresi" title="Kolonu filtrele"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true"><path d="M2 3h12L9 9v4l-2 1V9z"/></svg></button></th>`).join('')}</tr></thead><tbody>${(r.rows||[]).map((x,i)=>`<tr data-i="${i}" class="${on(x)?'on':''}"><td><input type="checkbox" aria-label="Satır ${i+1}"${on(x)?' checked':''}></td>${x.v.map(v=>`<td>${v==null?'<span class="dim">–</span>':esc(v)}</td>`).join('')}</tr>`).join('')}</tbody></table>${r.error?`<p class="pad">${esc(r.error)}</p>`:r.rows.length?'':'<p class="dim pad">Kayıt yok</p>'}`;
+  g.onclick=e=>{const so=e.target.closest('[data-sort]');if(so){const c=so.dataset.sort,s=im.sort?.col===c?im.sort:null;im.sort=!s?{col:c,desc:false}:s.desc?null:{col:c,desc:true};im.page=0;fetchRows(true);return}
+    if(e.target.id==='all'){const v=e.target.checked;for(const x of r.rows)selRow(x,v);g.querySelectorAll('tbody tr').forEach(t=>{t.className=v?'on':'';t.querySelector('input').checked=v});act();return}
+    const b=e.target.closest('[data-col]');if(b){openColumnFilter(b,cols[+b.dataset.col]);return}const t=e.target.closest('tr[data-i]');if(!t)return;const x=r.rows[t.dataset.i],o=!on(x);selRow(x,o);t.className=o?'on':'';t.querySelector('input').checked=o;$('#all').checked=r.rows.every(on);act()};act()}
 function act(){const n=im.keys.size,r=im.rows;
-  $('#act').innerHTML=`<button class="go" id="ig"${n?'':' disabled'}>Silersem ne olur?</button><span class="dim">${n?`${n} kayıt seçili`:'Kayıt seç'}</span><span style="flex:1"></span><span class="dim">${r.rows?.length>99?`İlk 100 kayıt gösteriliyor ${q('Aradığın kayıt yoksa kolon başlığındaki filtreyle daralt.')}`:''}</span>`;
+  $('#act').innerHTML=`<button class="go" id="ig"${n?'':' disabled'}>Silersem ne olur?</button><span class="dim">${n?`${n} kayıt seçili`:'Kayıt seç'}</span><span style="flex:1"></span>${r.rows?.length&&(r.page||r.more)?`<span class="dim">${nf(r.page*100+1)}–${nf(r.page*100+r.rows.length)}. kayıtlar ${q('Sayfa başına 100 kayıt. Seçimin sayfa değişince korunur. Kolon adına tıklayınca o kolona göre sıralanır.')}</span><button id="pg-prev"${r.page?'':' disabled'}>‹ Önceki</button><button id="pg-next"${r.more?'':' disabled'}>Sonraki ›</button>`:''}`;
+  const go=d=>{im.page=Math.max(0,im.page+d);fetchRows(true)};if($('#pg-prev')){$('#pg-prev').onclick=()=>go(-1);$('#pg-next').onclick=()=>go(1)}
   $('#ig').onclick=()=>impact({keys:[...im.keys.values()]},[...im.keys.values()].map(k=>keyText(r.pk,k)).join(' | '));
 }
-async function fetchRows() {
+async function fetchRows(keep = false) {
   const current = im;
   const loadId = ++current.loadId;
   const conditions = current.conds.map(condition => ({...condition}));
-  current.keys.clear();
+  if (!keep) {
+    current.keys.clear();
+    current.vals.clear();
+    current.page = 0;
+  }
   current.res = null;
   current.rows = null;
   if (tab === 'imp') impView();
 
   let rows;
   try {
-    rows = await api('rows', {table: current.t, conds: conditions});
+    rows = await api('rows', {table: current.t, conds: conditions, page: current.page, sort: current.sort});
   } catch (error) {
     rows = {error: error.message, rows: [], cols: [], pk: []};
   }
@@ -396,7 +429,7 @@ async function fetchRows() {
 }
 
 async function metadataHits(me){
-  const selected=me.rows.rows.filter(row=>me.keys.has(JSON.stringify(row.key)));
+  const selected=[...me.vals.values()].map(v=>({v}));
   const jobs=[];
   for(const f of metadata.links){
     for(const [from,cols,to,target] of [[f.child,f.cc,f.parent,f.pc],[f.parent,f.pc,f.child,f.cc]]){
@@ -420,7 +453,7 @@ async function metadataHits(me){
         if(!hits.has(key))hits.set(key,{to:job.to,cols:found.cols,rows:[],more:false});
         const hit=hits.get(key);
         for(const row of found.rows){if(hit.rows.length<100&&!hit.rows.some(r=>JSON.stringify(r)===JSON.stringify(row.v)))hit.rows.push(row.v);else hit.more=true}
-        if(found.rows.length===100)hit.more=true;
+        if(found.more)hit.more=true;
       }catch{}
     }
   }));
@@ -431,7 +464,7 @@ const impact = run(async (selection, label) => {
   try{
     const result=await api('impact',{table:current.t,...selection});
     if(im!==current||id!==current.impactId)return;
-    [result.metadata,result.files]=await Promise.all([metadataHits(current),api('files',{table:current.t,...selection}).catch(e=>({error:e.message}))]);
+    [result.metadata,result.files,result.parents]=await Promise.all([metadataHits(current),api('files',{table:current.t,...selection}).catch(e=>({error:e.message})),api('parents',{table:current.t,...selection}).catch(e=>({error:e.message}))]);
     if(im!==current||id!==current.impactId)return;
     current.label=label;current.res=result;
   }finally{if(im===current&&id===current.impactId){current.loading=false;if(tab==='imp')impView()}}
@@ -452,12 +485,17 @@ function impHtml(r){
     return item(tn(e.to),e.count,e.cols,e.rows,e.count>e.rows.length,` <span class="tag ${s[0]}">${s[1]}</span>`,e.from!==r.root?` · ${esc(tn(e.from))} kaydı üzerinden`:'')}).join('');
   const meta=(r.metadata||[]).map(e=>item(tn(e.to),e.rows.length,e.cols,e.rows,e.more,'',' eşleşir')).join('');
   const fl=r.files||{},fh=(fl.hits||[]).filter(e=>e.error||vis(e.to)),files=fh.map(e=>e.error?`<p class="impact-trigger"><b>${esc(tn(e.to))}</b>: ${esc(why(e.error))}</p>`:item(tn(e.to),e.count,e.cols,e.rows,e.count>e.rows.length,'',' eşleşir')).join('')+(fl.error?`<p class="impact-trigger">${esc(fl.error)}</p>`:fl.skip?`<p class="dim">${esc(fl.skip)}</p>`:'');
-  return`<div class="impact-head"><div><h2>${esc(tn(r.root))}</h2><p class="dim">${esc(cut(im.label,300))} · ${nf(r.selected)} seçili kayıt</p></div><span class="impact-total">${nf(visible.reduce((a,e)=>a+e.count,0)+(r.metadata||[]).reduce((a,e)=>a+e.rows.length,0)+fh.reduce((a,e)=>a+(e.count||0),0))} ilişkili kayıt</span></div>
+  const up=r.parents||{},ue=(up.edges||[]).filter(e=>vis(e.to)),uerr=(up.errors||[]).filter(e=>vis(e.to));
+  const parents=ue.map(e=>item(tn(e.to),e.count,e.cols,e.rows,e.count>e.rows.length,` <span class="tag off">${e.level===1?'Doğrudan':`${e.level}. basamak`}</span>`,` · ${esc(e.on.join(', '))} ile${e.level>1?` · ${esc(tn(e.from))} kaydının üstü`:''}`)).join('')
+    +uerr.map(e=>`<p class="impact-trigger"><b>${esc(tn(e.to))}</b>: ${esc(why(e.error))}</p>`).join('')
+    +(up.error?`<p class="impact-trigger">${esc(why(up.error))}</p>`:'')+(up.truncated?'<p class="dim">Daha üstte kayıt olabilir; liste kısaltıldı. Seçimi daraltıp yeniden dene.</p>':'');
+  return`<div class="impact-head"><div><h2>${esc(tn(r.root))}</h2><p class="dim">${esc(cut(im.label,300))} · ${nf(r.selected)} seçili kayıt</p></div><span class="impact-total">${nf(visible.reduce((a,e)=>a+e.count,0)+(r.metadata||[]).reduce((a,e)=>a+e.rows.length,0)+fh.reduce((a,e)=>a+(e.count||0),0))} etkilenen kayıt</span></div>
   ${verdictHtml(r)}${r.truncated&&r.verdict!=='unknown'?'<p class="dim">Çok sayıda bağlantı bulundu; sonuçların bir bölümü gösteriliyor.</p>':''}
   ${fk?`<h3>Etkilenen kayıtlar</h3><div class="impact-list">${fk}</div>`:''}
   ${meta?`<h3>Metadata ilişkileri</h3><div class="impact-list">${meta}</div>`:''}
   ${files?`<h3>Bağlı dosyalar ${q('ilgilitablo bu tablonun adı (yapi ya da YAPI), ilgilitablo_verikodu seçili kaydın anahtarı olan kayıtlar.')}</h3><div class="impact-list">${files}</div>`:''}
-  ${!fk&&!meta&&!files?'<div class="impact-empty">İlişkili kayıt bulunamadı</div>':''}
+  ${!fk&&!meta&&!files&&!parents?'<div class="impact-empty">İlişkili kayıt bulunamadı</div>':''}
+  ${parents?`<h3>Bağlı olduğu kayıtlar ${q('Seçili kaydın FK ile bağlı olduğu üst kayıtlar ve onların üstleri. Silme bunlara dokunmaz; kaydın nereye ait olduğunu gösterir.')}</h3><div class="impact-list">${parents}</div>`:''}
   ${hidden.length?`<p class="dim">Gizlenen tapu tablolarında da eşleşen kayıtlar var. <button class="txt noprint" id="shw">Göster</button></p>`:''}
   ${r.triggers.length?`<p class="impact-trigger"><span class="tag update">Trigger</span> ${r.triggers.map(esc).join('; ')} ${q('Silme sırasında çalışır. Yaptığı iş bu hesaba girmez.')}</p>`:''}`}
 
@@ -510,24 +548,29 @@ function dashHtml(st){
   ${sch.length>1?box('Şemalara göre boyut','Veri, indeks ve toast toplamı.',hbar(sch.sort((a,b)=>b[1]-a[1]).map(([k,v])=>({label:k,v:[v]})),['Boyut'],B)):''}
   </div><p class="dim" style="margin-top:12px">Sayaçlar ${db.reset?esc(db.reset)+' tarihinden':'sunucu açıldığından'} beri. Kayıt sayıları ve boyutlar son VACUUM / ANALYZE'a göre tahminidir. <button class="txt noprint" id="dash-reload">Yenile</button></p>`}
 
+// tables whose name matches first, then tables that only have a matching column
 function catalogTables(){
-  const term=catalog.query.trim().toLowerCase();
-  return VT().filter(t=>(!catalog.schema||t.schema===catalog.schema)&&(!term||
-    [t.name,t.schema+'.'+t.name].some(value=>value?.toLowerCase().includes(term))));
+  const term=catalog.query.trim().toLowerCase(),has=v=>v?.toLowerCase().includes(term),byName=[],byCol=[];
+  for(const t of VT()){
+    if(catalog.schema&&t.schema!==catalog.schema)continue;
+    if(!term||[t.name,t.schema+'.'+t.name].some(has)){byName.push(t);continue}
+    const hit=t.cols.filter(c=>has(c.n)).map(c=>c.n);if(hit.length)byCol.push({...t,hit});
+  }
+  return byName.concat(byCol);
 }
-function catalogTable(rows){return `<table class="catalog-table"><thead><tr><th>Şema</th><th>Tablo</th><th class="num" title="PostgreSQL pg_class.reltuples istatistiği. ANALYZE ve VACUUM ile güncellenir.">Tahmini kayıt sayısı</th></tr></thead><tbody>${rows.map(t=>`<tr><td>${esc(t.schema)}</td><td>${esc(t.name)}</td><td class="num">${t.rows==null?'<span class="dim" data-tip="Bu tabloda henüz istatistik yok (ANALYZE çalışmamış).">–</span>':nf(t.rows)}</td></tr>`).join('')}</tbody></table>`}
+function catalogTable(rows){return `<table class="catalog-table"><thead><tr><th>Şema</th><th>Tablo</th><th class="num" title="PostgreSQL pg_class.reltuples istatistiği. ANALYZE ve VACUUM ile güncellenir.">Tahmini kayıt sayısı</th></tr></thead><tbody>${rows.map(t=>`<tr><td>${esc(t.schema)}</td><td>${esc(t.name)}${t.hit?`<small class="hit">Kolon: ${t.hit.slice(0,6).map(esc).join(', ')}${t.hit.length>6?` +${t.hit.length-6}`:''}</small>`:''}</td><td class="num">${t.rows==null?'<span class="dim" data-tip="Bu tabloda henüz istatistik yok (ANALYZE çalışmamış).">–</span>':nf(t.rows)}</td></tr>`).join('')}</tbody></table>`}
 function catalogList(){
   const tables=catalogTables(),pageSize=50;
   catalog.page=Math.min(catalog.page,Math.max(0,Math.ceil(tables.length/pageSize)-1));
   const start=catalog.page*pageSize,rows=tables.slice(start,start+pageSize);
   $('#doc').innerHTML=rows.length?`${catalogTable(rows)}
-    <div class="catalog-foot"><span>${nf(start+1)}–${nf(start+rows.length)} / ${nf(tables.length)} tablo</span>${tables.length>pageSize?`<button data-page="-1" ${start?'':'disabled'}>Önceki</button><button data-page="1" ${start+pageSize<tables.length?'':'disabled'}>Sonraki</button>`:''}</div>`:'<p class="pad">Eşleşen tablo yok.</p>';
+    <div class="catalog-foot"><span>${nf(start+1)}–${nf(start+rows.length)} / ${nf(tables.length)} tablo</span>${tables.length>pageSize?`<button data-page="-1" ${start?'':'disabled'}>Önceki</button><button data-page="1" ${start+pageSize<tables.length?'':'disabled'}>Sonraki</button>`:''}</div>`:'<p class="pad">Bu adda tablo ya da kolon yok.</p>';
 }
 function dictView(){
   const main=$('#main');
     const schemas=[...new Set(VT().map(t=>t.schema))];
     if(!schemas.includes(catalog.schema))catalog.schema='';
-    main.innerHTML=`<div class="bar catalog-tools"><input id="catalog-query" type="search" aria-label="Tablo adı" placeholder="Tablo adı" value="${esc(catalog.query)}"><select id="catalog-schema" aria-label="Şema">${opts([['','Tüm şemalar'],...schemas.map(n=>[n,n])],catalog.schema)}</select></div><div id="doc" class="card"></div>`;
+    main.innerHTML=`<div class="bar catalog-tools"><input id="catalog-query" type="search" aria-label="Tablo ya da kolon adı" placeholder="Tablo ya da kolon adı" value="${esc(catalog.query)}"><select id="catalog-schema" aria-label="Şema">${opts([['','Tüm şemalar'],...schemas.map(n=>[n,n])],catalog.schema)}</select></div><div id="doc" class="card"></div>`;
     $('#catalog-query').oninput=e=>{catalog.query=e.target.value;catalog.page=0;catalogList()};
     $('#catalog-schema').onchange=e=>{catalog.schema=e.target.value;catalog.page=0;catalogList()};
     catalogList();
@@ -539,15 +582,73 @@ function dictView(){
 }
 
 /* ---- print / PDF: both use same page ---- */
+/* ---- Excel: a plain .xlsx written here, a zip without compression ---- */
+const CRC=new Uint32Array(256).map((_,n)=>{let c=n;for(let k=0;k<8;k++)c=c&1?0xedb88320^c>>>1:c>>>1;return c});
+function crc32(b){let c=-1;for(let i=0;i<b.length;i++)c=CRC[(c^b[i])&255]^c>>>8;return(c^-1)>>>0}
+function zipBlob(files){const enc=new TextEncoder(),u16=n=>[n&255,n>>8&255],u32=n=>[n&255,n>>8&255,n>>16&255,n>>>24&255],parts=[],dir=[];let off=0;
+  for(const [name,text] of files){const n=enc.encode(name),d=enc.encode(text);
+    const head=[...u16(20),...u16(0x800),...u16(0),...u16(0),...u16(0x21),...u32(crc32(d)),...u32(d.length),...u32(d.length),...u16(n.length),...u16(0)];
+    parts.push(new Uint8Array([...u32(0x04034b50),...head]),n,d);
+    dir.push(new Uint8Array([...u32(0x02014b50),...u16(20),...head,...u16(0),...u16(0),...u16(0),...u32(0),...u32(off)]),n);
+    off+=30+n.length+d.length}
+  const size=dir.reduce((a,x)=>a+x.length,0);
+  return new Blob([...parts,...dir,new Uint8Array([...u32(0x06054b50),...u16(0),...u16(0),...u16(files.length),...u16(files.length),...u32(size),...u32(off),...u16(0)])],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})}
+const xe=v=>String(v).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]/g,'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]);
+const colName=i=>{let s='';for(i++;i;i=(i-1)/26|0)s=String.fromCharCode(65+(i-1)%26)+s;return s};
+const XNS='http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+// first row bold and frozen; whole numbers with thousand marks
+function sheetXml(rows){const n=Math.max(0,...rows.map(r=>r.length)),w=Array.from({length:n},(_,i)=>Math.min(60,Math.max(8,...rows.map(r=>String(r[i]??'').length+2))));
+  const cell=(v,x,y)=>v==null||v===''?'':typeof v==='number'&&isFinite(v)?`<c r="${colName(x)}${y+1}"${Number.isInteger(v)?' s="2"':''}><v>${v}</v></c>`:`<c r="${colName(x)}${y+1}" t="inlineStr"${y?'':' s="1"'}><is><t xml:space="preserve">${xe(String(v).slice(0,32767))}</t></is></c>`;
+  return`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="${XNS}"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>${n?`<cols>${w.map((x,i)=>`<col min="${i+1}" max="${i+1}" width="${x}" customWidth="1"/>`).join('')}</cols>`:''}<sheetData>${rows.map((r,y)=>`<row r="${y+1}">${r.map((v,x)=>cell(v,x,y)).join('')}</row>`).join('')}</sheetData></worksheet>`}
+function xlsx(sheets){const used=new Set,H='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',R='http://schemas.openxmlformats.org/officeDocument/2006/relationships',P='http://schemas.openxmlformats.org/package/2006/relationships',CT='application/vnd.openxmlformats-officedocument.spreadsheetml.';
+  const names=sheets.map(([n])=>{const b=(String(n).replace(/[\[\]:*?\/\\]/g,' ').replace(/^'+|'+$/g,'').trim()||'Sayfa').slice(0,31);let x=b,i=2;while(used.has(x.toLowerCase()))x=b.slice(0,30-String(i).length)+'~'+i++;used.add(x.toLowerCase());return x});
+  return zipBlob([
+    ['[Content_Types].xml',`${H}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="${CT}sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="${CT}styles+xml"/>${names.map((_,i)=>`<Override PartName="/xl/worksheets/sheet${i+1}.xml" ContentType="${CT}worksheet+xml"/>`).join('')}</Types>`],
+    ['_rels/.rels',`${H}<Relationships xmlns="${P}"><Relationship Id="rId1" Type="${R}/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
+    ['xl/workbook.xml',`${H}<workbook xmlns="${XNS}" xmlns:r="${R}"><sheets>${names.map((n,i)=>`<sheet name="${xe(n)}" sheetId="${i+1}" r:id="rId${i+1}"/>`).join('')}</sheets></workbook>`],
+    ['xl/_rels/workbook.xml.rels',`${H}<Relationships xmlns="${P}">${names.map((_,i)=>`<Relationship Id="rId${i+1}" Type="${R}/worksheet" Target="worksheets/sheet${i+1}.xml"/>`).join('')}<Relationship Id="rId${names.length+1}" Type="${R}/styles" Target="styles.xml"/></Relationships>`],
+    ['xl/styles.xml',`${H}<styleSheet xmlns="${XNS}"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="3" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`],
+    ...sheets.map(([,rows],i)=>[`xl/worksheets/sheet${i+1}.xml`,sheetXml(rows)])])}
+// what the open screen shows, as sheets: [name, rows], first row = headers
+function sheets(){
+  if(tab==='dict')return[['Tablolar',[['Şema','Tablo','Tahmini kayıt sayısı','Eşleşen kolonlar'],...catalogTables().map(t=>[t.schema,t.name,t.rows??'',t.hit?.join(', ')||''])]]];
+  if(tab==='idx'){if(!IXR)throw Error('Önce İndeksler ekranını aç');return[['İndeksler',[['Tablo','Kolon','Tür','İndeks','İlişkili tablolar'],...IXR.map(r=>[r[0],r[1],r[2],r[3],r[4].replace(/\n/g,', ')])]]]}
+  if(tab==='dash'){if(!DS)throw Error('Pano henüz yüklenmedi');const ts=DS.st.tables.filter(t=>T[t.oid]?vis(t.oid):tapu||!/^tk_/i.test(t.rel));
+    return[['Tablolar',[['Tablo','Veri (bayt, tahmini)','TOAST (bayt, tahmini)','İndeks (bayt, tahmini)','Canlı kayıt','Ölü kayıt','Tam tarama','Tam taramada okunan','İndeksle okuma','Eklenen','Güncellenen','Silinen','Son vacuum'],
+      ...ts.map(t=>[T[t.oid]?tn(t.oid):t.rel,t.data,t.toast,t.index,t.live,t.dead,t.seq,t.seqrows,t.idx,t.ins,t.upd,t.del,t.vac??''])]]]}
+  if(tab==='imp'){const r=im.res;
+    if(!r){const g=im.rows;if(!g?.rows?.length)throw Error('Önce bir tablo seç');return[[tn(im.t),[g.cols,...g.rows.map(x=>x.v)]]]}
+    const sum=[['Bölüm','Tablo','Durum','Kayıt sayısı','Dosyadaki örnek','Not'],['Seçim',tn(r.root),{blocked:'Silinemez',unknown:'Tam hesaplanamadı'}[r.verdict]||'Silinebilir',r.selected,'',cut(im.label,300)]],out=[['Özet',sum]];
+    const add=(part,e,state,count,note)=>{sum.push([part,tn(e.to),state,count,e.rows?.length||0,note]);if(e.rows?.length)out.push([tn(e.to),[e.cols,...e.rows]])};
+    for(const e of r.edges.filter(e=>vis(e.to)))add('Etkilenen kayıtlar',e,(ST[e.status]||[,e.status])[1],e.count,e.from!==r.root?tn(e.from)+' kaydı üzerinden':'');
+    for(const e of r.metadata||[])add('Metadata ilişkileri',e,'Eşleşir',e.rows.length,'');
+    for(const e of (r.files?.hits||[]).filter(e=>!e.error&&vis(e.to)))add('Bağlı dosyalar',e,'Eşleşir',e.count,'');
+    for(const e of (r.parents?.edges||[]).filter(e=>vis(e.to)))add('Bağlı olduğu kayıtlar',e,e.level===1?'Doğrudan':e.level+'. basamak',e.count,e.on.join(', ')+' ile');
+    return out}
+  throw Error('Bu ekranın Excel çıktısı yok')}
+$('#xlsx').onclick=run(async()=>{const x=sheets();await save(()=>xlsx(x),`${S.db}-${TABS[tab][0]}.xlsx`);$('#menu').hidden=true});
 const MM={A4:[210,297],A3:[297,420],A2:[420,594],A1:[594,841],A0:[841,1189]};
+// Too small to read on one sheet: the first page shows the whole diagram with the parts marked,
+// then one page per part at a readable size. At most 60 parts; a bigger paper gives fewer.
+function erTiles(b,pw,ph){
+  const fit=Math.min(pw/b[2],ph/b[3]);if(fit>=.17)return{map:'',pages:''};// mm per diagram unit: 12px text ≥ 2mm
+  const n=s=>Math.ceil(b[2]*s/pw)*Math.ceil(b[3]*s/ph);let s=Math.min(.25,Math.sqrt(60*pw*ph/(b[2]*b[3])));while(n(s)>60)s*=.95;
+  if(s<.12)return{map:'',pages:''};// parts would be unreadable too: only a bigger paper helps
+  const tw=pw/s,th=ph/s,nx=Math.ceil(b[2]/tw),ny=Math.ceil(b[3]/th);
+  const x0=b[0]-(nx*tw-b[2])/2,y0=b[1]-(ny*th-b[3])/2,N=Object.values(M.N),parts=[];
+  for(let r=0;r<ny;r++)for(let c=0;c<nx;c++){const v=[x0+c*tw,y0+r*th,tw,th];
+    if(N.some(n=>n.x<v[0]+tw&&n.x+W>v[0]&&n.y<v[1]+th&&n.y+n.h>v[1]))parts.push([`${r+1}-${c+1}`,v])}
+  const fs=Math.min(tw,th)/6;
+  return{map:`<g fill="none" stroke="#5b6b70" stroke-width="${fs/12}" stroke-dasharray="${fs/3} ${fs/4}">${parts.map(([,v])=>`<rect x="${v[0]}" y="${v[1]}" width="${tw}" height="${th}"/>`).join('')}</g><g text-anchor="middle" dominant-baseline="central">${parts.map(([k,v])=>`<text x="${v[0]+tw/2}" y="${v[1]+th/2}" style="font:700 ${fs}px 'Segoe UI',sans-serif;fill:#5b6b70;fill-opacity:.6">${k}</text>`).join('')}</g>`,
+    pages:parts.map(([k,v])=>`<section class="tile"><div class="dim">Parça ${k} (satır-sütun) · ${parts.length} parçadan biri</div><svg viewBox="${v.join(' ')}" style="display:block;width:${pw}mm;height:${ph}mm;margin-top:2mm">${erSvg(M,v,true,true)}</svg></section>`).join('')}}
 function report(){
   let body,[w,h]=MM[paper];
-  if(tab==='er'){const b=bounds(M.N);if(b[2]>b[3])[w,h]=[h,w];
-    body=`<svg viewBox="${b.join(' ')}" style="display:block;width:${w-20}mm;height:${h-54}mm;margin-top:2mm">${erSvg(M,null,true,true)}</svg><div class="legend" style="margin-top:3mm">${legendHtml()}</div>`}
+  if(tab==='er'){const b=bounds(M.N);if(b[2]>b[3])[w,h]=[h,w];const t=erTiles(b,w-20,h-54);
+    body=`<svg viewBox="${b.join(' ')}" style="display:block;width:${w-20}mm;height:${h-54}mm;margin-top:2mm">${erSvg(M,null,true,true)}${t.map}</svg><div class="legend" style="margin-top:3mm">${legendHtml()}</div>${t.pages}`}
   else if(tab==='dict')body=catalogTable(catalogTables());
   else{const d=$('#doc')?.cloneNode(true);if(!d||!d.innerText.trim())throw Error('Önce bir sonuç aç');d.querySelectorAll('[data-more]').forEach(x=>x.textContent=', '+x.dataset.tip);d.querySelectorAll('.noprint,.q').forEach(x=>x.remove());d.querySelectorAll('details').forEach(x=>x.open=true);body=d.innerHTML}
   return`<!doctype html><html lang="tr"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline'"><title>${esc(S.db)} - ${TABS[tab][0]}</title><style>${$('#shared').textContent}
-  @page{size:${w}mm ${h}mm;margin:10mm}body{font-size:11px}.table-link{font:inherit;border:0;background:none;padding:0}code{font-size:9px}.tag{font-size:10px}table{font-size:10px}th,td{padding:4px 6px}tr,.verdict{break-inside:avoid}h2,h3,.chk>summary{break-after:avoid}thead{display:table-header-group}.scroll{overflow:visible}section{margin-bottom:22px}.tree table{font-size:8px}.tree th,.tree td{padding:2px 3px}.top{display:flex;justify-content:space-between;border-bottom:1px solid var(--line);padding-bottom:4px;margin-bottom:10px}</style></head>
+  @page{size:${w}mm ${h}mm;margin:10mm}body{font-size:11px}.table-link{font:inherit;border:0;background:none;padding:0}code{font-size:9px}.tag{font-size:10px}table{font-size:10px}th,td{padding:4px 6px}tr,.verdict{break-inside:avoid}h2,h3,.chk>summary{break-after:avoid}thead{display:table-header-group}.scroll{overflow:visible}section{margin-bottom:22px}.tree table{font-size:8px}.tree th,.tree td{padding:2px 3px}.top{display:flex;justify-content:space-between;border-bottom:1px solid var(--line);padding-bottom:4px;margin-bottom:10px}.tile{break-before:page;margin:0}</style></head>
   <body><div class="top"><b>${esc(S.db)} · ${TABS[tab][0]}</b><span class="dim">${new Date().toLocaleString('tr-TR')}</span></div>${body}</body></html>`}
 const seg=()=>$('#paper').innerHTML=Object.keys(MM).map(k=>`<button data-p="${k}" class="${k===paper?'on':''}">${k}</button>`).join('');seg();
 $('#paper').onclick=e=>{if(e.target.dataset.p){paper=e.target.dataset.p;seg()}};

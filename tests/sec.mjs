@@ -48,6 +48,32 @@ ok('dış ağa istek çıkamaz', (await js(`try{await fetch('https://example.com
 ok('başka sayfaya gidemez', (await js(`location.href='https://example.com/';await ww(1500);return location.host`)) === 'app.localhost');
 const vd = await js(`sel=S.tables.find(t=>t.name==='customers'&&t.schema==='public').oid;im=newIm(sel);show('imp');await fetchRows();const k=im.rows.rows.find(r=>r.v[0]==='1').key;await impact({keys:[k]},'customers 1');return [$('.verdict')?.firstChild?.textContent,[...document.querySelectorAll('.impact-item summary')].find(s=>s.innerText.startsWith('invoices'))?.querySelector('.tag')?.textContent]`);
 ok('bağımlılık kararı ekranda: silinemez, engelleyen tablo', vd?.[0] === 'Silinemez' && vd?.[1] === 'Silmeyi engeller', JSON.stringify(vd));
+// pages and sort: no overlap, safe on any type, names checked
+const oi = T('order_items').oid, pg0 = await api('rows', { table: oi }), pg1 = await api('rows', { table: oi, page: 1 }), pg3 = await api('rows', { table: oi, page: 3 });
+const k0 = new Set(pg0.rows.map(x => JSON.stringify(x.key)));
+ok('kayıtlar sayfa sayfa gelir, sayfalar çakışmaz', pg0.more && pg1.rows.length === 100 && !pg1.rows.some(x => k0.has(JSON.stringify(x.key))) && pg3.more === false && pg3.rows.length === 100, `${pg0.rows.length} ${pg1.rows.length} ${pg3.rows.length} ${pg3.more}`);
+const sd = await api('rows', { table: C, sort: { col: 'id', desc: true } }), ids = sd.rows.map(x => +x.v[0]);
+ok('kolona göre sıralar', ids.length && ids.every((v, i) => !i || ids[i - 1] >= v), ids.slice(0, 3).join(','));
+const st = [['customers', 'email'], ['payments', 'j'], ['events', 'info'], ['logs', 'msg']].map(([t, col]) => api('rows', { table: T(t).oid, sort: { col } }));
+const sr = await Promise.all(st);
+ok('citext, jsonb, dizi ve anahtarsız tabloda sıralama hata vermez', sr.every(x => !x.error && x.rows.length), sr.map(x => x.error || x.rows.length).join(' '));
+const bx = await api('rows', { table: T('payments').oid, sort: { col: 'raw' } }), ij = await api('rows', { table: C, sort: { col: 'id; DROP TABLE logs; --' } });
+ok('bytea ve olmayan kolon sıralanmaz', /sıralanmaz/.test(bx.error) && /Kolon bulunamadı/.test(ij.error) && logs() === before, `${bx.error} | ${ij.error}`);
+// rows the picked one hangs on, all the way up
+const up = await api('parents', { table: T('payments').oid, keys: [['2']] }), lv = n => (up.edges || []).filter(e => e.to === T(n).oid).map(e => e.level);
+ok('üst kayıtlar: ödeme → fatura → sipariş → müşteri', lv('invoices').includes(1) && lv('orders').includes(2) && lv('customers').includes(3) && !up.truncated, JSON.stringify(up.error || (up.edges || []).map(e => e.level + ':' + e.to)));
+// the kept table and FK lists notice a new FK at once
+const P1 = T('products').oid, i1 = await api('impact', { table: P1, keys: [['1']] });
+psql('create table zz_yeni(id int primary key, product_id int references products); insert into zz_yeni values (1, 1)');
+const i2 = await api('impact', { table: P1, keys: [['1']] }); psql('drop table zz_yeni');
+const i3 = await api('impact', { table: P1, keys: [['1']] });
+ok('yeni FK önbellekten kaçmaz', i2.edges?.length === i1.edges?.length + 1 && i3.edges?.length === i1.edges?.length, `${i1.edges?.length} ${i2.edges?.length} ${i3.edges?.length}`);
+const ui = await js(`show('dict');catalog.query='email';catalogList();const a=catalogTables().filter(t=>t.hit).map(t=>t.name);const u=new Uint8Array(await xlsx(sheets()).arrayBuffer());catalog.query='';
+  sel=S.tables.find(t=>t.name==='order_items').oid;im=newIm(sel);show('imp');await fetchRows();$$('#grid tbody tr')[0].click();$('#pg-next').click();while(!im.rows)await ww(50);const pg=[im.page,im.keys.size,$('#act').innerText.includes('101–200')];
+  const c=S.tables.find(t=>t.name==='orders'),p=S.tables.find(t=>t.name==='staff');metadata={links:[{child:c.oid,parent:p.oid,cc:['note'],pc:['name'],act:'meta'}],file:'kayit.config',skipped:0};keepMeta();erMem.set('x',{[c.oid]:{x:5,y:6}});keepLayout();
+  await load();const m=[metadata.file,metadata.links.length,erMem.get('x')?.[c.oid]?.x];metadata={links:[],file:'',skipped:0};erMem.clear();keepMeta();keepLayout();
+  return [a.includes('customers'),u[0]===0x50&&u[1]===0x4b&&u.length>500,...pg,...m]`);
+ok('kolon adıyla arama, Excel, sayfa geçişinde seçim, metadata ve yerleşim hatırlanır', JSON.stringify(ui) === JSON.stringify([true, true, 1, 1, true, 'kayit.config', 1, 5]), JSON.stringify(ui));
 // 4 real delete against forecast, then undo
 const names = psql(`select format('%I.%I',n.nspname,relname) from pg_class c join pg_namespace n on n.oid=relnamespace where relkind in('r','p') and not relispartition and nspname !~ '^pg_|^info' and relname !~ '^(spatial_ref|sil)'`).out.split(/\r?\n/);
 const snap = () => psql(names.map(q => `select '${q.replace(/'/g, "''")}', t::text from ${q} t order by 2;`).join('\n')).out, cnt = () => +psql('select ' + names.map(q => `(select count(*) from ${q})`).join('+')).out;

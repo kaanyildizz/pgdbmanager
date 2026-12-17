@@ -70,9 +70,10 @@ pub struct Geo {
 }
 pub async fn geo(State(app): State<App>, h: HeaderMap, Json(g): Json<Geo>) -> R<Json<Value>> {
     let mut cl = open(&who(&app, &h)?.1).await?;
+    let key = cl.key.clone();
     let tx = ro(&mut cl).await?;
     let s = ext(&tx, "postgis").await?.ok_or("PostGIS kurulu değil")?;
-    let rels = rels(&tx).await?;
+    let rels = rels(&tx, &key).await?;
     let r = rels.get(&g.table).ok_or("Tablo bulunamadı")?;
     r.ty(&g.col)?;
     let c = format!("c.{}", qi(&g.col));
@@ -95,8 +96,9 @@ pub struct Guess {
 /// Count rows that point to nothing.
 pub async fn orphans(State(app): State<App>, h: HeaderMap, Json(g): Json<Guess>) -> R<Json<Value>> {
     let mut cl = open(&who(&app, &h)?.1).await?;
+    let key = cl.key.clone();
     let tx = ro(&mut cl).await?;
-    let rels = rels(&tx).await?;
+    let rels = rels(&tx, &key).await?;
     let (Some(c), Some(p)) = (rels.get(&g.child), rels.get(&g.parent)) else { return Err("Tablo bulunamadı".into()) };
     if c.ty(&g.col)?.is_empty() || p.ty(&g.pcol)?.is_empty() {
         return Err("Özel tipte sayım yapılmaz".into());
@@ -113,8 +115,9 @@ pub async fn orphans(State(app): State<App>, h: HeaderMap, Json(g): Json<Guess>)
 /// "yapi" or "YAPI" but never "yapi_ruhsati") and ilgilitablo_verikodu, read as a whole number, is its key.
 pub async fn files(State(app): State<App>, h: HeaderMap, Json(p): Json<Pick>) -> R<Json<Value>> {
     let mut cl = open(&who(&app, &h)?.1).await?;
+    let key = cl.key.clone();
     let tx = ro(&mut cl).await?;
-    let rels = rels(&tx).await?;
+    let rels = rels(&tx, &key).await?;
     let r = rels.get(&p.table).ok_or("Tablo bulunamadı")?;
     let col = |cols: &[String], n: &str| cols.iter().find(|c| c.eq_ignore_ascii_case(n)).cloned();
     let mut found: Vec<_> = rels

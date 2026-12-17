@@ -4,10 +4,11 @@ PostgreSQL için Windows masaüstü aracı. Veritabanını **yalnız okur**.
 
 pgAdmin'de olmayan işlere odaklanır:
 
-- **Diyagram**: şemadaki tablo, View ve Materialized View ilişkilerini gösterir. Çizgi rengi, ana kayıt silinince ne olacağını gösterir; açıklama kutusu bunu anlatır. Uzak görünümde çizim sadeleşir; yakınlaşınca kolon ayrıntıları açılır. Metadata dosyasındaki ilişkiler de eklenebilir. SVG ve PNG olarak indirilebilir.
+- **Diyagram**: şemadaki tablo, View ve Materialized View ilişkilerini gösterir. Çizgi rengi, ana kayıt silinince ne olacağını gösterir; açıklama kutusu bunu anlatır. Uzak görünümde çizim sadeleşir; yakınlaşınca kolon ayrıntıları açılır. Metadata dosyasındaki ilişkiler de eklenebilir; metadata ve taşınan yerleşim veritabanı başına saklanır. SVG ve PNG olarak indirilebilir; tek sayfaya sığmayan diyagram baskıda numaralı parçalara bölünür.
 - **Pano**: veritabanının durumu grafiklerle: sağlık göstergeleri, yapı kalitesi (açıklama, anahtar, FK indeksi payı), en büyük tablolar, okuma şekli, ölü kayıt, yazma yoğunluğu. Sayılar istatistik görünümlerinden ve katalogdan gelir, kayıt ve dosya boyutu okunmaz; binlerce tabloda da hemen açılır.
-- **Bağımlılık**: kayıt seç, silinirse hangi kayıtların etkileneceğini gör. Silmenin engellenip engellenmediği ve her tabloya ne olacağı yazar. FK etkileri, metadata eşleşmeleri ve bağlı dosyalar (`ilgilitablo` / `ilgilitablo_verikodu`) ayrı gösterilir.
-- Her ekran **yazdırılır** ya da **PDF** iner (A4–A0).
+- **Bağımlılık**: kayıt seç, silinirse hangi kayıtların etkileneceğini gör. Silmenin engellenip engellenmediği ve her tabloya ne olacağı yazar. FK etkileri, metadata eşleşmeleri ve bağlı dosyalar (`ilgilitablo` / `ilgilitablo_verikodu`) ayrı gösterilir. Kaydın bağlı olduğu üst kayıtlar da zincir boyunca listelenir. Kayıt listesi sayfalanır ve kolona göre sıralanır.
+- **Tablo kataloğu**: tablo ya da kolon adıyla arar.
+- Her ekran **yazdırılır**, **PDF** ya da **Excel** olarak iner (A4–A0).
 - `tk_` ile başlayan tapu tabloları baştan gizlidir, tek kutuyla açılır.
 
 Ekranların kullanıcı anlatımı: [docs/KULLANIM.md](docs/KULLANIM.md). Exe ile birlikte `OKU.txt` adıyla dağıtılır.
@@ -44,8 +45,8 @@ powershell -ExecutionPolicy Bypass -File tests\run.ps1 -Ekran    # ek olarak her
 |---|---|
 | `tests/demo.sql`, `tk.sql`, `big.sql` | Örnek şema: zincirleme silme, tapu tabloları, 250 tablo |
 | `tests/evil.sql` | Tuzaklar: zehirli tablo/kolon adları, kötü cast, operatör, fonksiyon |
-| `tests/sec.mjs` | SQL injection, XSS, CSP, ağ kilidi; gerçek silme ile tahmini karşılaştırır, geri alma betiğini dener |
-| `tests/sec2.mjs` | Salt okur rol, kilitli tablo, yazdırma, filtre |
+| `tests/sec.mjs` | SQL injection, XSS, CSP, ağ kilidi; sayfalama, sıralama, üst kayıtlar, önbellek, Excel; gerçek silme ile tahmini karşılaştırır, geri alma betiğini dener |
+| `tests/sec2.mjs` | Salt okur rol, kilitli tablo, yazdırma, filtre, büyük diyagram baskısı |
 | `tests/shot.mjs` | Ekran görüntüleri ve örnek PDF'ler |
 
 Her PR'dan önce `tests\run.ps1` geçmeli. GitHub Actions her push'ta biçim, clippy ve derlemeye bakar (arayüz testi orada koşmaz).
@@ -64,6 +65,8 @@ build.rs          Manifest (release = yönetici) ve ikon
 ```
 
 Sayfa ve API ağ portu açmadan, uygulama içi `app.localhost` protokolüyle çalışır.
+
+Hız: bağlantılar oturum boyunca havuzda tutulur (veritabanı başına en çok 4, boşta 5 dakika). Tablo ve FK listeleri her istekte yeniden okunmaz; katalog parmak izi (`stamp.sql`: satır sayısı ve xmin toplamı) değişmedikçe bellekteki liste kullanılır, böylece yeni bir FK hiçbir zaman kaçmaz. 3000 tabloda kayıt listesi ve bağımlılık hesabı ilk istekten sonra 30-60 ms sürer.
 
 ## Değişmez kurallar
 

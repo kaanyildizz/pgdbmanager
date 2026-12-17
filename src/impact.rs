@@ -1,14 +1,20 @@
 //! Delete impact: walk FK links row by row. Read only. No row is changed.
-use crate::{lit, qi, R};
+use crate::{lit, qi, E, R};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::{
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
+    sync::{Arc, LazyLock, Mutex},
+};
 use tokio_postgres::{types::ToSql, Transaction};
 
 const MAX_ROWS: usize = 200_000;
 const MAX_SCRIPT: usize = 50_000;
 const CHUNK: usize = 5_000;
 const SAMPLE: usize = 25;
+/// Upward walk ("what does this row hang on"): rows and FK steps at most.
+const UP_ROWS: usize = 20_000;
+const UP_LEVELS: u8 = 8;
 
 pub struct Rel {
     pub name: String,
@@ -53,6 +59,18 @@ pub struct Pick {
     conds: Vec<Cond>,
     #[serde(default)]
     search: String,
+    /// rows list only: page of 100 rows, counted from 0
+    #[serde(default)]
+    pub page: u32,
+    /// rows list only: order by this column
+    #[serde(default)]
+    pub sort: Option<Sort>,
+}
+#[derive(Deserialize)]
+pub struct Sort {
+    pub col: String,
+    #[serde(default)]
+    pub desc: bool,
 }
 
 pub fn refs(v: &[Vec<String>]) -> Vec<&(dyn ToSql + Sync)> {
@@ -141,6 +159,47 @@ impl Rel {
             .collect();
         format!("ARRAY[{}]::text[]", p.join(","))
     }
+    /// ORDER BY expression for a column. Types with no usual order (json, point, arrays, types
+    /// from extensions) sort by their text form, so asking for a sort never breaks the query.
+    pub fn order(&self, col: &str) -> R<String> {
+        const ORD: [&str; 25] = [
+            "smallint",
+            "integer",
+            "bigint",
+            "numeric",
+            "real",
+            "double precision",
+            "money",
+            "text",
+            "character varying",
+            "character",
+            "bpchar",
+            "name",
+            "\"char\"",
+            "date",
+            "timestamp without time zone",
+            "timestamp with time zone",
+            "time without time zone",
+            "time with time zone",
+            "interval",
+            "boolean",
+            "uuid",
+            "oid",
+            "inet",
+            "bit",
+            "bit varying",
+        ];
+        let t = self.ty(col)?;
+        if self.skip.iter().any(|c| c == col) {
+            return Err("Bu kolona göre sıralanmaz".into());
+        }
+        // numeric(10,2) -> numeric, timestamp(3) with time zone -> timestamp with time zone
+        let base = match (t.find('('), t.find(')')) {
+            (Some(a), Some(b)) if b > a => format!("{}{}", &t[..a], &t[b + 1..]),
+            _ => t.to_string(),
+        };
+        Ok(if ORD.contains(&base.as_str()) { format!("c.{}", qi(col)) } else { txt(col) })
+    }
     /// FK checks skip plain inheritance kids, so use ONLY. Partitioned needs all parts.
     pub fn from(&self) -> String {
         format!("{}{}", if self.part { "" } else { "ONLY " }, self.name)
@@ -171,7 +230,74 @@ pub type Rels = HashMap<u32, Rel>;
 /// (tableoid, ctid): safe id of a row inside one snapshot.
 type Row = (u32, String);
 
-pub async fn rels(tx: &Transaction<'_>) -> R<Rels> {
+/// Tables and FKs, kept per login and database: on a database with thousands of tables reading
+/// them takes a good part of a second, and every click would pay for it. Kept only while the
+/// catalog fingerprint (stamp.sql) is the same, so a new FK is never missed.
+#[derive(Default)]
+struct Cat {
+    stamp: String,
+    rels: Option<Arc<Rels>>,
+    fks: Option<Arc<Vec<Fk>>>,
+}
+static CACHE: LazyLock<Mutex<HashMap<String, Cat>>> = LazyLock::new(Default::default);
+
+/// Drop all kept lists.
+pub fn forget() {
+    CACHE.lock().unwrap().clear();
+}
+async fn stamp(tx: &Transaction<'_>) -> R<String> {
+    Ok(tx.query_one(include_str!("stamp.sql"), &[]).await?.get(0))
+}
+fn cached<T>(key: &str, stamp: &str, f: impl Fn(&Cat) -> Option<Arc<T>>) -> Option<Arc<T>> {
+    CACHE.lock().unwrap().get(key).filter(|c| c.stamp == stamp).and_then(f)
+}
+fn store(key: &str, stamp: &str, f: impl FnOnce(&mut Cat)) {
+    let mut c = CACHE.lock().unwrap();
+    let e = c.entry(key.to_string()).or_default();
+    if e.stamp != stamp {
+        *e = Cat { stamp: stamp.to_string(), ..Default::default() };
+    }
+    f(e);
+}
+
+/// Tables of the database, kept while the catalog does not change.
+pub async fn rels(tx: &Transaction<'_>, key: &str) -> R<Arc<Rels>> {
+    let s = stamp(tx).await?;
+    rels_at(tx, key, &s).await
+}
+async fn rels_at(tx: &Transaction<'_>, key: &str, s: &str) -> R<Arc<Rels>> {
+    if let Some(r) = cached(key, s, |c| c.rels.clone()) {
+        return Ok(r);
+    }
+    let r = Arc::new(read_rels(tx).await?);
+    store(key, s, |c| c.rels = Some(r.clone()));
+    Ok(r)
+}
+async fn fks_at(tx: &Transaction<'_>, key: &str, s: &str) -> R<Arc<Vec<Fk>>> {
+    if let Some(f) = cached(key, s, |c| c.fks.clone()) {
+        return Ok(f);
+    }
+    let rows = tx.query(include_str!("fks.sql"), &[]).await?;
+    let f: Arc<Vec<Fk>> = Arc::new(
+        rows.iter()
+            .map(|r| Fk {
+                name: r.get(0),
+                child: r.get(1),
+                parent: r.get(2),
+                act: r.get(3),
+                cc: r.get(4),
+                pc: r.get(5),
+                set: r.get::<_, Option<_>>(6).unwrap_or_default(),
+                set_nn: r.get::<_, Option<bool>>(7).unwrap_or(false),
+                ops: r.get(8),
+            })
+            .collect(),
+    );
+    store(key, s, |c| c.fks = Some(f.clone()));
+    Ok(f)
+}
+
+async fn read_rels(tx: &Transaction<'_>) -> R<Rels> {
     let rows = tx.query(include_str!("rels.sql"), &[]).await?;
     Ok(rows
         .iter()
@@ -201,8 +327,8 @@ struct Link {
 }
 
 pub struct Impact {
-    rels: Rels,
-    fks: Vec<Fk>,
+    rels: Arc<Rels>,
+    fks: Arc<Vec<Fk>>,
     root: u32,
     roots: HashSet<Row>,
     /// 1 = goes away by itself, 2 = must be removed by hand first
@@ -228,27 +354,17 @@ impl Impact {
         self.rels.get(&t).ok_or_else(|| "Tablo bulunamadı".into())
     }
 
-    pub async fn run(tx: &Transaction<'_>, p: &Pick) -> R<Impact> {
+    async fn base(tx: &Transaction<'_>, root: u32, key: &str) -> R<Impact> {
+        let s = stamp(tx).await?;
+        let (rels, fks) = (rels_at(tx, key, &s).await?, fks_at(tx, key, &s).await?);
+        Ok(Impact { rels, fks, root, roots: HashSet::new(), gone: HashMap::new(), links: vec![], truncated: false })
+    }
+
+    pub async fn run(tx: &Transaction<'_>, p: &Pick, key: &str) -> R<Impact> {
         if p.keys.is_empty() && p.conds.is_empty() {
             return Err("Kayıt seç ya da koşul koy".into());
         }
-        let rels = rels(tx).await?;
-        let rows = tx.query(include_str!("fks.sql"), &[]).await?;
-        let fks = rows
-            .iter()
-            .map(|r| Fk {
-                name: r.get(0),
-                child: r.get(1),
-                parent: r.get(2),
-                act: r.get(3),
-                cc: r.get(4),
-                pc: r.get(5),
-                set: r.get::<_, Option<_>>(6).unwrap_or_default(),
-                set_nn: r.get::<_, Option<bool>>(7).unwrap_or(false),
-                ops: r.get(8),
-            })
-            .collect();
-        let mut me = Impact { rels, fks, root: p.table, roots: HashSet::new(), gone: HashMap::new(), links: vec![], truncated: false };
+        let mut me = Impact::base(tx, p.table, key).await?;
         // plain DELETE also hits inheritance kids: no ONLY here
         let r = me.rel(p.table)?;
         let (cond, args) = r.filter(p)?;
@@ -385,6 +501,92 @@ impl Impact {
             "deleted": self.gone.len() - hand - self.roots.len(), "manual": hand, "updated": updated.len(),
             "edges": edges, "triggers": trg
         }))
+    }
+
+    /// Rows the picked rows hang on: their parent rows through each FK, then the parents' parents.
+    /// Nothing is deleted or changed; this only answers "what does this record belong to".
+    pub async fn parents(tx: &Transaction<'_>, p: &Pick, key: &str) -> R<Value> {
+        if p.keys.is_empty() && p.conds.is_empty() {
+            return Err("Kayıt seç ya da koşul koy".into());
+        }
+        let me = Impact::base(tx, p.table, key).await?;
+        let r = me.rel(p.table)?;
+        let (cond, args) = r.filter(p)?;
+        let q = format!("SELECT c.tableoid, c.ctid::text FROM {} c WHERE {cond} LIMIT {}", r.name, UP_ROWS + 1);
+        let mut front: Vec<Row> = tx.query(&q, &refs(&args)).await?.iter().map(|r| (r.get(0), r.get(1))).collect();
+        let mut seen: HashSet<Row> = front.iter().cloned().collect();
+        let mut truncated = front.len() > UP_ROWS;
+        // (step, fk, child table) -> parent rows reached that way
+        let mut groups: BTreeMap<(u8, usize, u32), BTreeSet<Row>> = BTreeMap::new();
+        // a parent table the user may not read must not hide the others
+        let mut errors: BTreeMap<u32, String> = BTreeMap::new();
+        tx.batch_execute("SAVEPOINT s").await?;
+        let mut level = 0;
+        while !front.is_empty() && level < UP_LEVELS && !truncated {
+            level += 1;
+            let mut by: BTreeMap<u32, Vec<String>> = BTreeMap::new();
+            for (t, c) in front.drain(..) {
+                by.entry(t).or_default().push(c);
+            }
+            let mut next = vec![];
+            for (t, ctids) in by {
+                let line = me.lineage(t);
+                for (i, f) in me.fks.iter().enumerate().filter(|(_, f)| line.contains(&f.child)) {
+                    let on: Vec<_> = f.cc.iter().zip(&f.pc).zip(&f.ops).map(|((c, pc), o)| format!("p.{} {o} c.{}", qi(pc), qi(c))).collect();
+                    let q = format!(
+                        "SELECT p.tableoid, p.ctid::text FROM ONLY {} c JOIN {} p ON {} WHERE c.ctid = ANY ($1::text[]::tid[])",
+                        me.rel(t)?.name,
+                        me.rel(f.parent)?.from(),
+                        on.join(" AND ")
+                    );
+                    let mut found = vec![];
+                    let res: R<()> = async {
+                        let st = tx.prepare(&q).await?;
+                        for ch in ctids.chunks(CHUNK) {
+                            found.extend(tx.query(&st, &[&ch]).await?.iter().map(|x| (x.get(0), x.get(1))));
+                        }
+                        Ok(())
+                    }
+                    .await;
+                    if let Err(E(e)) = res {
+                        tx.batch_execute("ROLLBACK TO s").await?;
+                        errors.entry(me.top(f.parent)).or_insert(e);
+                        continue;
+                    }
+                    for row in found {
+                        groups.entry((level, i, me.top(t))).or_default().insert(row.clone());
+                        if seen.insert(row.clone()) {
+                            next.push(row);
+                        }
+                    }
+                    truncated |= seen.len() > UP_ROWS;
+                }
+            }
+            front = next;
+        }
+        // stopped at the step limit with rows still to climb from
+        truncated |= !front.is_empty();
+        let mut edges = vec![];
+        for ((step, i, from), rows) in &groups {
+            let f = &me.fks[*i];
+            let to = me.top(f.parent);
+            let top = me.rel(to)?;
+            let mut by: BTreeMap<u32, Vec<String>> = BTreeMap::new();
+            for (t, c) in rows.iter().take(SAMPLE) {
+                by.entry(*t).or_default().push(c.clone());
+            }
+            let mut sample: Vec<Vec<Option<String>>> = vec![];
+            for (t, c) in by {
+                let q = format!("SELECT {} FROM ONLY {} c WHERE c.ctid = ANY ($1::text[]::tid[])", top.cells(), me.rel(t)?.name);
+                sample.extend(tx.query(&q, &[&c]).await?.iter().map(|r| r.get::<_, Vec<Option<String>>>(0)));
+            }
+            edges.push(json!({
+                "fk": f.name, "level": step, "from": from, "to": to, "on": f.cc,
+                "count": rows.len(), "cols": top.cols, "rows": sample
+            }));
+        }
+        let errors: Vec<_> = errors.into_iter().map(|(to, e)| json!({"to": to, "error": e})).collect();
+        Ok(json!({"root": p.table, "edges": edges, "errors": errors, "truncated": truncated}))
     }
 
     /// Parents first. bool = there is an FK loop.

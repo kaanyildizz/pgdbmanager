@@ -18,8 +18,9 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
     collections::HashMap,
-    sync::{Arc, Mutex},
-    time::Duration,
+    ops::{Deref, DerefMut},
+    sync::{Arc, LazyLock, Mutex},
+    time::{Duration, Instant},
 };
 use tokio_postgres::{config::SslMode, Client, Config, IsolationLevel, Transaction};
 
@@ -78,7 +79,72 @@ pub fn token() -> R<String> {
     Ok(b.iter().map(|x| format!("{x:02x}")).collect())
 }
 
-async fn open(c: &Conn) -> R<Client> {
+/// Idle connections of one login and database, with the time each was put back.
+type Idle = Vec<(Instant, Client)>;
+/// Open connections kept per login and database, at most a few and for a few minutes:
+/// a click does not pay for a new login (TCP, TLS, password check) each time.
+static POOL: LazyLock<Mutex<HashMap<String, Idle>>> = LazyLock::new(Default::default);
+const POOL_MAX: usize = 4;
+const POOL_IDLE: Duration = Duration::from_secs(300);
+
+/// A connection from the pool. Goes back when dropped, if it is still open.
+/// A transaction left open is rolled back by tokio-postgres before the next use.
+pub struct Pooled {
+    /// server, port, user, database, ssl: also the key of the cached table lists
+    pub key: String,
+    c: Option<Client>,
+}
+impl Deref for Pooled {
+    type Target = Client;
+    fn deref(&self) -> &Client {
+        self.c.as_ref().expect("client")
+    }
+}
+impl DerefMut for Pooled {
+    fn deref_mut(&mut self) -> &mut Client {
+        self.c.as_mut().expect("client")
+    }
+}
+impl Drop for Pooled {
+    fn drop(&mut self) {
+        if let Some(c) = self.c.take().filter(|c| !c.is_closed()) {
+            let mut p = POOL.lock().unwrap();
+            let v = p.entry(self.key.clone()).or_default();
+            if v.len() < POOL_MAX {
+                v.push((Instant::now(), c));
+            }
+        }
+    }
+}
+fn key(c: &Conn) -> String {
+    [c.host.as_str(), &c.port.to_string(), &c.user, &c.db, &c.ssl].join("\u{1}")
+}
+/// Close kept connections and drop cached lists. A new login must check the password again.
+fn forget() {
+    POOL.lock().unwrap().clear();
+    impact::forget();
+}
+
+/// A kept connection if there is one, else a new one.
+async fn open(c: &Conn) -> R<Pooled> {
+    let key = key(c);
+    let kept = {
+        let mut p = POOL.lock().unwrap();
+        // close what sat unused too long, for every database: the server counts them as sessions
+        p.retain(|_, v| {
+            v.retain(|(t, cl)| !cl.is_closed() && t.elapsed() < POOL_IDLE);
+            !v.is_empty()
+        });
+        p.get_mut(&key).and_then(|v| v.pop())
+    };
+    match kept {
+        Some((_, cl)) => Ok(Pooled { key, c: Some(cl) }),
+        None => dial(c, key).await,
+    }
+}
+
+/// Always a new connection: login and database switch must check the password on the server.
+async fn dial(c: &Conn, key: String) -> R<Pooled> {
     let mut cfg = Config::new();
     cfg.host(&c.host).port(c.port).user(&c.user).password(&c.password).dbname(&c.db);
     cfg.application_name("pgdbmanager").connect_timeout(Duration::from_secs(10));
@@ -91,7 +157,7 @@ async fn open(c: &Conn) -> R<Client> {
     let tls = native_tls::TlsConnector::builder().danger_accept_invalid_certs(lax).danger_accept_invalid_hostnames(lax).build().map_err(|e| e.to_string())?;
     let (cl, conn) = cfg.connect(postgres_native_tls::MakeTlsConnector::new(tls)).await?;
     tokio::spawn(conn);
-    Ok(cl)
+    Ok(Pooled { key, c: Some(cl) })
 }
 
 /// Every query runs in here: one snapshot, READ ONLY, kind to a busy server.
@@ -123,7 +189,8 @@ async fn json_sql(c: &Conn, sql: &str) -> R<Response> {
 }
 
 async fn connect(State(app): State<App>, Json(c): Json<Conn>) -> R<Json<Value>> {
-    open(&c).await?;
+    forget();
+    dial(&c, key(&c)).await?;
     let t = token()?;
     let mut m = app.lock().unwrap();
     m.clear(); // one window, one login
@@ -138,13 +205,15 @@ struct Db {
 async fn switch(State(app): State<App>, h: HeaderMap, Json(q): Json<Db>) -> R<Json<Value>> {
     let (t, mut c) = who(&app, &h)?;
     c.db = q.db;
-    open(&c).await?;
+    forget();
+    dial(&c, key(&c)).await?;
     app.lock().unwrap().insert(t, c);
     Ok(Json(json!({})))
 }
 async fn logout(State(app): State<App>, h: HeaderMap, Json(_): Json<Value>) -> R<Json<Value>> {
     let (t, _) = who(&app, &h)?;
     app.lock().unwrap().remove(&t);
+    forget();
     Ok(Json(json!({})))
 }
 async fn schema(State(app): State<App>, h: HeaderMap, Json(_): Json<Value>) -> R<Response> {
@@ -160,26 +229,53 @@ async fn stats(State(app): State<App>, h: HeaderMap, Json(_): Json<Value>) -> R<
 
 async fn rows(State(app): State<App>, h: HeaderMap, Json(p): Json<Pick>) -> R<Json<Value>> {
     let mut cl = open(&who(&app, &h)?.1).await?;
+    let key = cl.key.clone();
     let tx = ro(&mut cl).await?;
-    let rels = rels(&tx).await?;
+    let rels = rels(&tx, &key).await?;
     let r = rels.get(&p.table).ok_or("Tablo bulunamadı")?;
     let (cond, args) = r.filter(&p)?;
-    let ord: Vec<_> = r.pk.iter().map(|k| format!("c.{}", qi(k))).collect();
-    let ord = if ord.is_empty() { String::new() } else { format!("ORDER BY {}", ord.join(",")) };
-    let q = format!("SELECT {}, {} FROM {} c WHERE {cond} {ord} LIMIT 100", r.key_cells(), r.cells(), r.name);
-    let found = tx.query(&q, &impact::refs(&args)).await?;
+    // Asked order first, then the key, so pages never overlap. A table with no key and no asked
+    // order is read in stored order as before: sorting it all would make the first page slow.
+    let mut ord = vec![];
+    if let Some(s) = &p.sort {
+        ord.push(format!("{} {} NULLS LAST", r.order(&s.col)?, if s.desc { "DESC" } else { "ASC" }));
+        if r.pk.is_empty() {
+            ord.push("c.tableoid, c.ctid".into());
+        }
+    }
+    ord.extend(r.pk.iter().map(|k| format!("c.{}", qi(k))));
+    let ord = if ord.is_empty() {
+        // no shared scans, so the next page starts where this one stopped
+        tx.batch_execute("SET LOCAL synchronize_seqscans = off").await?;
+        String::new()
+    } else {
+        format!("ORDER BY {}", ord.join(", "))
+    };
+    let off = u64::from(p.page.min(100_000)) * 100;
+    let q = format!("SELECT {}, {} FROM {} c WHERE {cond} {ord} LIMIT 101 OFFSET {off}", r.key_cells(), r.cells(), r.name);
+    let mut found = tx.query(&q, &impact::refs(&args)).await?;
+    let more = found.len() > 100;
+    found.truncate(100);
     let out: Vec<Value> = found.iter().map(|x| json!({"key": x.get::<_, Vec<String>>(0), "v": x.get::<_, Vec<Option<String>>>(1)})).collect();
-    Ok(Json(json!({"cols": r.cols, "pk": r.pk, "rows": out})))
+    Ok(Json(json!({"cols": r.cols, "pk": r.pk, "rows": out, "more": more, "page": p.page})))
 }
 async fn impact_h(State(app): State<App>, h: HeaderMap, Json(p): Json<Pick>) -> R<Json<Value>> {
     let mut cl = open(&who(&app, &h)?.1).await?;
+    let key = cl.key.clone();
     let tx = ro(&mut cl).await?;
-    Ok(Json(Impact::run(&tx, &p).await?.report(&tx).await?))
+    Ok(Json(Impact::run(&tx, &p, &key).await?.report(&tx).await?))
+}
+async fn parents(State(app): State<App>, h: HeaderMap, Json(p): Json<Pick>) -> R<Json<Value>> {
+    let mut cl = open(&who(&app, &h)?.1).await?;
+    let key = cl.key.clone();
+    let tx = ro(&mut cl).await?;
+    Ok(Json(Impact::parents(&tx, &p, &key).await?))
 }
 async fn script(State(app): State<App>, h: HeaderMap, Json(p): Json<Pick>) -> R<Json<Value>> {
     let mut cl = open(&who(&app, &h)?.1).await?;
+    let key = cl.key.clone();
     let tx = ro(&mut cl).await?;
-    Ok(Json(Impact::run(&tx, &p).await?.scripts(&tx).await?))
+    Ok(Json(Impact::run(&tx, &p, &key).await?.scripts(&tx).await?))
 }
 
 #[derive(Deserialize)]
@@ -218,6 +314,7 @@ fn router() -> Router {
         .route("/api/rows", post(rows))
         .route("/api/impact", post(impact_h))
         .route("/api/files", post(tools::files))
+        .route("/api/parents", post(parents))
         .route("/api/script", post(script))
         .route("/api/orphans", post(tools::orphans))
         .route("/api/pdf", post(pdf))
