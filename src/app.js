@@ -5,7 +5,7 @@ const COL={c:'#b3261e',n:'#c77700',d:'#c77700',a:'#5b3fa0',r:'#5b3fa0'};
 
 const TABS={er:['Diyagram','Tabloya tıkla, sürükle, tekerlekle yaklaş.','M4 4h6v5H4zM14 15h6v5h-6zM7 9v8h7'],
   imp:['Bağımlılık','Kayıt seç, silinirse hangi kayıtların etkileneceğini gör. Hiçbir şey silinmez.','M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13M10 11v5M14 11v5'],
-  dict:['Tablo kataloğu','Şemalara göre tablolar ve tahmini kayıt sayıları.','M5 4h12a2 2 0 012 2v14H7a2 2 0 01-2-2zM9 9h6M9 13h6'],
+  dict:['Tablo kataloğu','Tablo ya da kolon adıyla ara. Şemalara göre tablolar ve tahmini kayıt sayıları.','M5 4h12a2 2 0 012 2v14H7a2 2 0 01-2-2zM9 9h6M9 13h6'],
   idx:['İndeksler','İlişki kolonlarındaki indeksleri ve mekânsal kolonlardaki GIST indekslerini kontrol et.','M4 6h16M4 12h16M4 18h16'],
   dash:['Pano','Veritabanının durumu grafiklerle. Sayılar istatistik tablolarından gelir, kayıt okunmaz. Çubuğa tıklayınca katalog o tabloya göre filtrelenir.','M5 20V11M12 20V5M19 20v-6M3 20h18']};
 const MENU=[['Veritabanı yapısı','dict','er','idx','dash'],['Kayıt analizi','imp']],LISTED=['er','imp'];
@@ -53,7 +53,7 @@ const loading=(t='Sayfa yükleniyor, lütfen bekleyin',sub='')=>`<div class="loa
 const tbl=(cols,rows)=>`<table><thead><tr>${cols.map(c=>`<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${rows.map(row=>`<tr>${row.map(value=>`<td><span class="cell-preview"${value?.length>28?` data-tip="${esc(value)}"`:''}>${value==null||value===''?'<span class="dim">–</span>':esc(value)}</span></td>`).join('')}</tr>`).join('')}</tbody></table>`;
 function login(){
   $('#app').hidden=true;$('#login').hidden=false;const l=JSON.parse(localStorage.conn||'{"host":"localhost","port":5432,"user":"postgres","db":"postgres","ssl":"prefer"}');
-  $('#login').innerHTML=`<form><svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#2b6390"/><g fill="none" stroke="#fff" stroke-width="3.5"><ellipse cx="32" cy="19" rx="15" ry="6"/><path d="M17 19v26c0 3.3 6.7 6 15 6s15-2.7 15-6V19M17 32c0 3.3 6.7 6 15 6s15-2.7 15-6"/></g></svg><h1>Veritabanına bağlan</h1>
+  $('#login').innerHTML=`<form><svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#246a70"/><g fill="none" stroke="#fff" stroke-width="3.5"><ellipse cx="32" cy="19" rx="15" ry="6"/><path d="M17 19v26c0 3.3 6.7 6 15 6s15-2.7 15-6V19M17 32c0 3.3 6.7 6 15 6s15-2.7 15-6"/></g></svg><h1>Veritabanına bağlan</h1><p class="sub">Yalnız okur, veritabanında hiçbir şeyi değiştirmez.</p>
   <div class="two"><label>Sunucu<input name="host" required value="${esc(l.host)}"></label><label>Port<input name="port" inputmode="numeric" pattern="[0-9]+" required value="${esc(l.port)}"></label></div>
   <label>Veritabanı<input name="db" required value="${esc(l.db)}"></label><label>Kullanıcı<input name="user" required value="${esc(l.user)}"></label>
   <label>Parola<input name="password" type="password" autocomplete="off"></label>
@@ -166,12 +166,12 @@ function indexView(){
   }
   for(const x of group.values())rows.push([x[0],x[1],x[2],x[3],[...x[4]].sort((a,b)=>a.localeCompare(b,'tr')).join('\n')||'—']);
   rows.sort((a,b)=>a[0].localeCompare(b[0],'tr')||a[1].localeCompare(b[1],'tr'));
-  $('#main').innerHTML=`<div class="bar"><input id="ixq" type="search" placeholder="Tablo veya kolon" aria-label="Tablo veya kolon"><select id="ixstate" aria-label="İndeks durumu">${opts([['','Tüm durumlar'],['Var','İndeks var'],['Yok','İndeks yok']],'')}</select><select id="ixtype" aria-label="İndeks türü">${opts([['','Tüm türler'],['B-tree','B-tree'],['Hash','Hash'],['GIST','GIST']],'')}</select><span class="sp"></span>${metadataControls()}</div><div id="doc" class="card"></div>`;
+  $('#main').innerHTML=`<div class="bar"><input id="ixq" type="search" placeholder="Tablo veya kolon" aria-label="Tablo veya kolon"><select id="ixstate" aria-label="İndeks durumu">${opts([['','Tüm durumlar'],['Var','İndeks var'],['Yok','İndeks yok']],'')}</select><select id="ixtype" aria-label="İndeks türü">${opts([['','Tüm türler'],['B-tree','B-tree'],['Hash','Hash'],['GIST','GIST']],'')}</select><span class="sp"></span>${metadataControls()}</div><div id="doc" class="card lst-card"></div>`;
   function render(){
     const query=$('#ixq').value.trim().toLowerCase(),status=$('#ixstate').value,type=$('#ixtype').value;
     const match=rows.filter(r=>(!type||type===r[2])&&(!status||status===r[3])&&[r[0],r[1],r[4]].some(v=>v.toLowerCase().includes(query)));
     const miss=match.filter(r=>r[3]==='Yok').length;IXR=match;
-    $('#doc').innerHTML=match.length?`<p class="ix-sum">${nf(match.length)} kolon grubu · ${miss?`<b>${nf(miss)} tanesinde indeks yok</b>`:'hepsinde indeks var'}</p><table><thead><tr><th>Tablo</th><th>Kolon</th><th>Tür</th><th>İndeks</th><th>İlişkili tablo ve kolonlar</th></tr></thead><tbody>${match.map(([table,col,type,status,other])=>`<tr><td>${esc(table)}</td><td>${esc(col)}</td><td>${type}</td><td><span class="tag ${status==='Var'?'okb':'update'}">${status}</span></td><td>${esc(other).replace(/\n/g,'<br>')}</td></tr>`).join('')}</tbody></table>`:'<p class="pad">Filtreye uyan indeks kaydı yok.</p>';
+    $('#doc').innerHTML=match.length?`<p class="ix-sum">${nf(match.length)} kolon grubu · ${miss?`<b>${nf(miss)} tanesinde indeks yok</b>`:'hepsinde indeks var'}</p><div class="lst"><table><thead><tr><th>Tablo</th><th>Kolon</th><th>Tür</th><th>İndeks</th><th>İlişkili tablo ve kolonlar</th></tr></thead><tbody>${match.map(([table,col,type,status,other])=>`<tr><td>${esc(table)}</td><td>${esc(col)}</td><td>${type}</td><td><span class="tag ${status==='Var'?'okb':'update'}">${status}</span></td><td>${esc(other).replace(/\n/g,'<br>')}</td></tr>`).join('')}</tbody></table></div>`:'<div class="none">Filtreye uyan indeks kaydı yok.</div>';
   }
   $('#ixq').oninput=$('#ixstate').onchange=$('#ixtype').onchange=render;
   render();bindMetadata();
@@ -193,7 +193,7 @@ const hub=()=>VT().map(t=>[links(t.oid),t.oid]).sort((a,b)=>b[0]-a[0])[0]?.[1]||
 function info(){const n=S.tables.filter(t=>isTk(t.oid)).length;$('#tapu').checked=tapu;$('#tapun').textContent=`(${n})`;$('#info').innerHTML=[`PG ${S.version.split(' ')[0]}`,S.size,`${nf(VT().length)} tablo`].map(x=>`<span>${esc(x)}</span>`).join(' · ')}
 function show(t){tab=t;
   $('#nav').innerHTML=MENU.map(([g,...k])=>`<b>${g}</b>`+k.map(x=>`<button data-t="${x}" class="${x===t?'on':''}"${x===t?' aria-current="page"':''} title="${TABS[x][0]}"><svg viewBox="0 0 24 24"><path d="${TABS[x][2]}"/></svg><span>${TABS[x][0]}</span></button>`).join('')).join('');
-  $('#ttl').textContent=TABS[t][0];$('#svg').hidden=$('#png').hidden=t!=='er';$('#xlsx').hidden=t==='er';closeChooser();$('#chooser').hidden=!LISTED.includes(t);if(LISTED.includes(t))chooserLabel();
+  $('#ttl').textContent=TABS[t][0];$('#sub').textContent=$('#sub').title=TABS[t][1];$('#svg').hidden=$('#png').hidden=t!=='er';$('#xlsx').hidden=t==='er';closeChooser();$('#chooser').hidden=!LISTED.includes(t);if(LISTED.includes(t))chooserLabel();
   ({er:erView,imp:impOpen,dict:dictView,idx:indexView,dash:dashView})[t]()}
 function chooserLabel(){$('#choose').textContent=(tab==='er'&&er.hops===99?'Tüm tablolar':sel?tn(sel):'Tablo seç')+' ▾'}
 function closeChooser(){$('#list').hidden=true;$('#choose').setAttribute('aria-expanded','false')}
@@ -395,13 +395,13 @@ function sortHead(c){const s=im.sort?.col===c?im.sort:null,ty=T[im.t]?.cols.find
 function grid(){const g=$('#grid'),r=im.rows;if(!r){g.innerHTML=loading();return}
   const cols=r.cols||T[im.t].cols.map(c=>c.n);
   const on=x=>im.keys.has(JSON.stringify(x.key));
-  g.innerHTML=`<table><thead><tr><th style="width:1%"><input type="checkbox" id="all" aria-label="Görünen kayıtların hepsini seç"${r.rows?.length&&r.rows.every(on)?' checked':''}${r.rows?.length?'':' disabled'}></th>${cols.map((c,i)=>`<th${im.sort?.col===c?` aria-sort="${im.sort.desc?'descending':'ascending'}"`:''}>${sortHead(c)} <button type="button" data-col="${i}" class="col-filter${im.conds.some(f=>f.col===c)?' active':''}" aria-label="${esc(c)} filtresi" title="Kolonu filtrele"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true"><path d="M2 3h12L9 9v4l-2 1V9z"/></svg></button></th>`).join('')}</tr></thead><tbody>${(r.rows||[]).map((x,i)=>`<tr data-i="${i}" class="${on(x)?'on':''}"><td><input type="checkbox" aria-label="Satır ${i+1}"${on(x)?' checked':''}></td>${x.v.map(v=>`<td>${v==null?'<span class="dim">–</span>':esc(v)}</td>`).join('')}</tr>`).join('')}</tbody></table>${r.error?`<p class="pad">${esc(r.error)}</p>`:r.rows.length?'':'<p class="dim pad">Kayıt yok</p>'}`;
+  g.innerHTML=`<table><thead><tr><th style="width:1%"><input type="checkbox" id="all" aria-label="Görünen kayıtların hepsini seç"${r.rows?.length&&r.rows.every(on)?' checked':''}${r.rows?.length?'':' disabled'}></th>${cols.map((c,i)=>`<th${im.sort?.col===c?` aria-sort="${im.sort.desc?'descending':'ascending'}"`:''}>${sortHead(c)} <button type="button" data-col="${i}" class="col-filter${im.conds.some(f=>f.col===c)?' active':''}" aria-label="${esc(c)} filtresi" title="Kolonu filtrele"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true"><path d="M2 3h12L9 9v4l-2 1V9z"/></svg></button></th>`).join('')}</tr></thead><tbody>${(r.rows||[]).map((x,i)=>`<tr data-i="${i}" class="${on(x)?'on':''}"><td><input type="checkbox" aria-label="Satır ${i+1}"${on(x)?' checked':''}></td>${x.v.map(v=>`<td>${v==null?'<span class="dim">–</span>':esc(v)}</td>`).join('')}</tr>`).join('')}</tbody></table>${r.error?`<p class="pad">${esc(r.error)}</p>`:r.rows.length?'':'<div class="none">Kayıt yok</div>'}`;
   g.onclick=e=>{const so=e.target.closest('[data-sort]');if(so){const c=so.dataset.sort,s=im.sort?.col===c?im.sort:null;im.sort=!s?{col:c,desc:false}:s.desc?null:{col:c,desc:true};im.page=0;fetchRows(true);return}
     if(e.target.id==='all'){const v=e.target.checked;for(const x of r.rows)selRow(x,v);g.querySelectorAll('tbody tr').forEach(t=>{t.className=v?'on':'';t.querySelector('input').checked=v});act();return}
     const b=e.target.closest('[data-col]');if(b){openColumnFilter(b,cols[+b.dataset.col]);return}const t=e.target.closest('tr[data-i]');if(!t)return;const x=r.rows[t.dataset.i],o=!on(x);selRow(x,o);t.className=o?'on':'';t.querySelector('input').checked=o;$('#all').checked=r.rows.every(on);act()};act()}
 function act(){const n=im.keys.size,r=im.rows;
-  $('#act').innerHTML=`<button class="go" id="ig"${n?'':' disabled'}>Silersem ne olur?</button><span class="dim">${n?`${n} kayıt seçili`:'Kayıt seç'}</span><span style="flex:1"></span>${r.rows?.length&&(r.page||r.more)?`<span class="dim">${nf(r.page*100+1)}–${nf(r.page*100+r.rows.length)}. kayıtlar ${q('Sayfa başına 100 kayıt. Seçimin sayfa değişince korunur. Kolon adına tıklayınca o kolona göre sıralanır.')}</span><button id="pg-prev"${r.page?'':' disabled'}>‹ Önceki</button><button id="pg-next"${r.more?'':' disabled'}>Sonraki ›</button>`:''}`;
-  const go=d=>{im.page=Math.max(0,im.page+d);fetchRows(true)};if($('#pg-prev')){$('#pg-prev').onclick=()=>go(-1);$('#pg-next').onclick=()=>go(1)}
+  $('#act').innerHTML=`<button class="go" id="ig"${n?'':' disabled'}>Silersem ne olur?</button>${n?`<span class="selc">${nf(n)} kayıt seçili</span><button class="txt" id="clr">Seçimi temizle</button>`:'<span class="dim">Kayıt seç</span>'}<span style="flex:1"></span>${r.rows?.length&&(r.page||r.more)?`<span class="dim">${nf(r.page*100+1)}–${nf(r.page*100+r.rows.length)}. kayıtlar ${q('Sayfa başına 100 kayıt. Seçimin sayfa değişince korunur. Kolon adına tıklayınca o kolona göre sıralanır.')}</span><button id="pg-prev"${r.page?'':' disabled'}>‹ Önceki</button><button id="pg-next"${r.more?'':' disabled'}>Sonraki ›</button>`:''}`;
+  const go=d=>{im.page=Math.max(0,im.page+d);fetchRows(true)};if($('#clr'))$('#clr').onclick=()=>{im.keys.clear();im.vals.clear();grid()};if($('#pg-prev')){$('#pg-prev').onclick=()=>go(-1);$('#pg-next').onclick=()=>go(1)}
   $('#ig').onclick=()=>impact({keys:[...im.keys.values()]},[...im.keys.values()].map(k=>keyText(r.pk,k)).join(' | '));
 }
 async function fetchRows(keep = false) {
@@ -563,21 +563,21 @@ function catalogList(){
   const tables=catalogTables(),pageSize=50;
   catalog.page=Math.min(catalog.page,Math.max(0,Math.ceil(tables.length/pageSize)-1));
   const start=catalog.page*pageSize,rows=tables.slice(start,start+pageSize);
-  $('#doc').innerHTML=rows.length?`${catalogTable(rows)}
-    <div class="catalog-foot"><span>${nf(start+1)}–${nf(start+rows.length)} / ${nf(tables.length)} tablo</span>${tables.length>pageSize?`<button data-page="-1" ${start?'':'disabled'}>Önceki</button><button data-page="1" ${start+pageSize<tables.length?'':'disabled'}>Sonraki</button>`:''}</div>`:'<p class="pad">Bu adda tablo ya da kolon yok.</p>';
+  $('#doc').innerHTML=rows.length?`<div class="lst">${catalogTable(rows)}</div>
+    <div class="catalog-foot"><span>${nf(start+1)}–${nf(start+rows.length)} / ${nf(tables.length)} tablo</span>${tables.length>pageSize?`<button data-page="-1" ${start?'':'disabled'}>‹ Önceki</button><button data-page="1" ${start+pageSize<tables.length?'':'disabled'}>Sonraki ›</button>`:''}</div>`:'<div class="none">Bu adda tablo ya da kolon yok.</div>';
 }
 function dictView(){
   const main=$('#main');
     const schemas=[...new Set(VT().map(t=>t.schema))];
     if(!schemas.includes(catalog.schema))catalog.schema='';
-    main.innerHTML=`<div class="bar catalog-tools"><input id="catalog-query" type="search" aria-label="Tablo ya da kolon adı" placeholder="Tablo ya da kolon adı" value="${esc(catalog.query)}"><select id="catalog-schema" aria-label="Şema">${opts([['','Tüm şemalar'],...schemas.map(n=>[n,n])],catalog.schema)}</select></div><div id="doc" class="card"></div>`;
+    main.innerHTML=`<div class="bar catalog-tools"><input id="catalog-query" type="search" aria-label="Tablo ya da kolon adı" placeholder="Tablo ya da kolon adı" value="${esc(catalog.query)}"><select id="catalog-schema" aria-label="Şema">${opts([['','Tüm şemalar'],...schemas.map(n=>[n,n])],catalog.schema)}</select></div><div id="doc" class="card lst-card"></div>`;
     $('#catalog-query').oninput=e=>{catalog.query=e.target.value;catalog.page=0;catalogList()};
     $('#catalog-schema').onchange=e=>{catalog.schema=e.target.value;catalog.page=0;catalogList()};
     catalogList();
   main.onclick=e=>{
     if(tab!=='dict')return;
     const page=e.target.closest('[data-page]');
-    if(page){catalog.page+=Number(page.dataset.page);catalogList();main.scrollTop=0}
+    if(page){catalog.page+=Number(page.dataset.page);catalogList();main.scrollTop=0;$('#doc .lst')?.scrollTo(0,0)}
   };
 }
 
