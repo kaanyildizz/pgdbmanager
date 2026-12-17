@@ -54,7 +54,7 @@ try {
     $pc = Start-Process "$PgBin\pg_ctl.exe" -ArgumentList '-D', "`"$tmp\pg`"", '-o', "`"-p $port -c listen_addresses=127.0.0.1`"", '-l', "`"$tmp\pg.log`"", '-w', 'start' -PassThru -WindowStyle Hidden
     $pc.WaitForExit(); if ($pc.ExitCode) { throw 'PostgreSQL açılmadı, bak: tests\.calisma\pg.log' }
     foreach ($d in 'demo', 'big') { & "$PgBin\createdb.exe" -h 127.0.0.1 -p $port -U demo $d }
-    Invoke-Pg demo @('-f', "$here\demo.sql", '-f', "$here\tk.sql", '-f', "$here\evil.sql", '-f', "$here\metadata.sql")
+    Invoke-Pg demo @('-f', "$here\demo.sql", '-f', "$here\tk.sql", '-f', "$here\nd.sql", '-f', "$here\evil.sql", '-f', "$here\metadata.sql")
     Invoke-Pg big @('-f', "$here\big.sql")
     Invoke-Pg demo @('-c', 'create role okur login', '-c', 'grant usage on schema public to okur', '-c', 'create table kilitli(id int primary key)', '-c', 'grant select on all tables in schema public to okur')
 

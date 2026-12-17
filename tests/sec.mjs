@@ -13,7 +13,7 @@ const api = async (a, b = {}) => JSON.parse(await js(`try{return JSON.stringify(
 const ok = (name, v, more = '') => { if (!v) bad++; console.log(v ? 'OK  ' : 'FAIL', name, more); };
 await c('Runtime.enable'); await c('Log.enable');
 console.log(t.url, await js(`try{tok=(await api('connect',{host:'127.0.0.1',port:55432,user:'demo',password:'',db:'demo',ssl:'prefer'})).token;await load();return $('#info').textContent}catch(e){return e.message}`));
-const S = await api('schema'), T = x => S.tables.find(y => y.name === x || y.name.startsWith(x));
+const S = await api('schema'), T = x => S.tables.find(y => y.name === x) || S.tables.find(y => y.name.startsWith(x));
 const logs = () => psql('select count(*) from logs').out;
 // traps are live for a normal session
 const c0 = pwned(); psql("select lower(v), left(v,3) from tuzak; select id::text from tuzak; select * from pg_stat_statements"); const c1 = pwned();
@@ -73,6 +73,9 @@ const ui = await js(`show('dict');catalog.query='email';catalogList();const a=ca
   const c=S.tables.find(t=>t.name==='orders'),p=S.tables.find(t=>t.name==='staff');metadata={links:[{child:c.oid,parent:p.oid,cc:['note'],pc:['name'],act:'meta'}],file:'kayit.config',skipped:0};keepMeta();erMem.set('x',{[c.oid]:{x:5,y:6}});keepLayout();
   await load();const m=[metadata.file,metadata.links.length,erMem.get('x')?.[c.oid]?.x];metadata={links:[],file:'',skipped:0};erMem.clear();keepMeta();keepLayout();
   return [a.includes('customers'),u[0]===0x50&&u[1]===0x4b&&u.length>500,...pg,...m]`);
+const ndv = await js(`await load();const n=()=>VT().filter(t=>t.schema==='netdash').length,a=[n(),VT().some(t=>t.schema==='public'&&t.name==='columns'),$('#ndn').textContent,$('#nd').disabled];$('#nd').click();a.push(n(),nd);$('#nd').click();a.push(n(),nd);
+  const d=S.tables.find(t=>t.schema==='netdash'&&t.name==='dashboard');im=newIm(d.oid);const r=await api('impact',{table:d.oid,keys:[['1']]});im.rows={rows:[],cols:[],pk:[]};im.res=r;im.label='id = 1';sel=d.oid;show('imp');const msg=$('#shw')?.dataset.g;return [...a,r.edges.some(e=>T[e.to].name==='charts'),msg]`);
+ok('Netcad Dashboards tabloları baştan gizli, kutuyla açılır, bağımlılık onları sayar', JSON.stringify(ndv) === JSON.stringify([1, true, '(5)', false, 6, true, 1, false, true, 'nd']), JSON.stringify(ndv));
 ok('kolon adıyla arama, Excel, sayfa geçişinde seçim, seçimi temizle, metadata ve yerleşim hatırlanır', JSON.stringify(ui) === JSON.stringify([true, true, 1, 1, true, 0, 1, true, true, 'kayit.config', 1, 5]), JSON.stringify(ui));
 // 4 real delete against forecast, then undo
 const names = psql(`select format('%I.%I',n.nspname,relname) from pg_class c join pg_namespace n on n.oid=relnamespace where relkind in('r','p') and not relispartition and nspname !~ '^pg_|^info' and relname !~ '^(spatial_ref|sil)'`).out.split(/\r?\n/);

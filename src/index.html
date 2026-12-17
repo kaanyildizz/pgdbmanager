@@ -111,6 +111,8 @@ button.table-link{padding:0;background:none;border:0;color:var(--acc);text-align
 #side label{color:var(--sidefg);margin:0 10px}#side label .dim{color:var(--sidedim)}#side input[type=checkbox]{accent-color:var(--sidehi)}
 #bye{margin:6px 12px 0;background:transparent;border-color:#2c4d54;color:var(--sidefg);display:flex;gap:8px;align-items:center;justify-content:center}#bye:hover{background:#ffffff12;border-color:#3d636b;color:#fff}
 #bye svg,#ob svg{width:16px;height:16px;flex:none}#side :focus-visible{outline-color:var(--sidehi)}
+.grp{display:grid;padding:14px 12px 0}.grp .lbl{display:flex;align-items:center;gap:6px;margin-bottom:2px}.grp .q{width:16px;height:16px;font-size:11px;background:#ffffff1f;color:var(--sidefg)}
+#side .grp label{margin:0;padding:4px;font-size:13px;align-items:center}#side .grp label input{margin-top:0}#side .grp label:has(input:disabled){opacity:.5}
 #head{background:#fff;border-bottom:1px solid var(--line);margin:0;padding:10px 24px;min-height:66px;gap:14px}
 .pt{min-width:0;display:grid}.pt h1{line-height:1.25}#head h1{font-size:19px}
 #sub{margin:0;font-size:12.5px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:42vw}
@@ -143,8 +145,11 @@ input[type=search]{padding-left:32px;background:#fff url("data:image/svg+xml,%3C
 <div id="login" hidden></div>
 <div id="app" hidden>
  <div id="side"><div class="brand"><svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#246a70"/><g fill="none" stroke="#fff" stroke-width="3.5"><ellipse cx="32" cy="19" rx="15" ry="6"/><path d="M17 19v26c0 3.3 6.7 6 15 6s15-2.7 15-6V19M17 32c0 3.3 6.7 6 15 6s15-2.7 15-6"/></g></svg><div><b>pgdbmanager</b><small>PostgreSQL · yalnız okur</small></div></div>
-  <div class="conn"><span class="lbl">Veritabanı</span><select id="dbs" aria-label="Veritabanı"></select><div id="info"></div></div><nav id="nav"></nav><span class="sp"></span>
-  <label><input type="checkbox" id="tapu"><span>Tapu tablolarını da dahil et <span class="dim" id="tapun"></span></span></label><button id="bye"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4h3a2 2 0 012 2v12a2 2 0 01-2 2h-3M10 16l-4-4 4-4M6 12h10"/></svg>Çıkış</button></div>
+  <div class="conn"><span class="lbl">Veritabanı</span><select id="dbs" aria-label="Veritabanı"></select><div id="info"></div></div>
+  <div class="grp" role="group" aria-labelledby="grpl"><span class="lbl" id="grpl">Tablolara dahil et <span class="q" tabindex="0" data-tip="Bu gruplar baştan gizlidir: katalog, diyagram, indeksler ve Pano&#39;da görünmez. Bağımlılık hesabı gizliyken de onları sayar.">?</span></span>
+   <label><input type="checkbox" id="tapu"><span>Tapu <span class="dim" id="tapun"></span></span></label>
+   <label><input type="checkbox" id="nd"><span>Netcad Dashboards <span class="dim" id="ndn"></span></span></label></div>
+  <nav id="nav"></nav><span class="sp"></span><button id="bye"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4h3a2 2 0 012 2v12a2 2 0 01-2 2h-3M10 16l-4-4 4-4M6 12h10"/></svg>Çıkış</button></div>
 
  <div id="right"><div id="head"><div class="pt"><h1 id="ttl"></h1><p id="sub"></p></div><div id="chooser"><button id="choose" aria-expanded="false" aria-controls="list">Tablo seç ▾</button><div id="list" hidden><div><input id="lq" type="search" placeholder="Tablo ara" aria-label="Tablo ara"></div><div id="li"></div></div></div><span class="sp"></span>
    <div id="out"><button id="ob" aria-haspopup="true"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 9V4h10v5M7 17H5a2 2 0 01-2-2v-4a2 2 0 012-2h14a2 2 0 012 2v4a2 2 0 01-2 2h-2M7 14h10v6H7z"/></svg>Çıktı al</button><div id="menu" hidden><div class="seg" id="paper">A4 A3 A2 A1 A0</div><button id="pdf" class="go">PDF indir</button><button id="print">Yazdır</button><button id="xlsx">Excel indir</button><button id="svg">SVG indir</button><button id="png">PNG indir</button></div></div></div>

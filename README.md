@@ -9,7 +9,7 @@ pgAdmin'de olmayan işlere odaklanır:
 - **Bağımlılık**: kayıt seç, silinirse hangi kayıtların etkileneceğini gör. Silmenin engellenip engellenmediği ve her tabloya ne olacağı yazar. FK etkileri, metadata eşleşmeleri ve bağlı dosyalar (`ilgilitablo` / `ilgilitablo_verikodu`) ayrı gösterilir. Kaydın bağlı olduğu üst kayıtlar da zincir boyunca listelenir. Kayıt listesi sayfalanır ve kolona göre sıralanır.
 - **Tablo kataloğu**: tablo ya da kolon adıyla arar.
 - Her ekran **yazdırılır**, **PDF** ya da **Excel** olarak iner (A4–A0).
-- `tk_` ile başlayan tapu tabloları baştan gizlidir, tek kutuyla açılır.
+- Tapu (`tk_` ile başlayan) ve Netcad Dashboards tabloları baştan gizlidir; sol menüdeki "Tablolara dahil et" grubundan ayrı ayrı açılır. Netcad Dashboards listesi `src/app.js` içindeki `NDN`'dedir; bir tablo yalnız bu adlardan en az 5'ini barındıran şemadaysa gruba girer.
 
 Ekranların kullanıcı anlatımı: [docs/KULLANIM.md](docs/KULLANIM.md). Exe ile birlikte `OKU.txt` adıyla dağıtılır.
 
@@ -54,7 +54,7 @@ powershell -ExecutionPolicy Bypass -File tests\run.ps1 -Ekran    # ek olarak her
 
 | Dosya | Ne yapar |
 |---|---|
-| `tests/demo.sql`, `tk.sql`, `big.sql` | Örnek şema: zincirleme silme, tapu tabloları, 250 tablo |
+| `tests/demo.sql`, `tk.sql`, `nd.sql`, `big.sql` | Örnek şema: zincirleme silme, tapu ve Netcad Dashboards tabloları, 250 tablo |
 | `tests/evil.sql` | Tuzaklar: zehirli tablo/kolon adları, kötü cast, operatör, fonksiyon |
 | `tests/sec.mjs` | SQL injection, XSS, CSP, ağ kilidi; sayfalama, sıralama, üst kayıtlar, önbellek, Excel; gerçek silme ile tahmini karşılaştırır, geri alma betiğini dener |
 | `tests/sec2.mjs` | Salt okur rol, kilitli tablo, yazdırma, filtre, büyük diyagram baskısı |
@@ -87,7 +87,7 @@ Bu kurallar güvenlik için. Bozan değişiklik birleşmez.
 2. **Elle SQL girişi yok.** Ekrandan yalnız tablo OID'si, kolon adı ve değer gelir. Değerler parametre olarak bağlanır, adlar `quote_ident` ile yazılır.
 3. **CSP.** `main.rs`, `app.js` içeriğini sayfaya tek bir nonce ile ekler. Satır içi olay (`onclick="…"`) yazılmaz, resim yalnız `data:` olur, dışarıya istek çıkmaz.
 4. **Port yok.** Uygulama dinleyen soket açmaz.
-5. `tk_` tabloları ekranda gizli olsa da bağımlılık hesabına girer.
+5. Tapu ve Netcad Dashboards tabloları ekranda gizli olsa da bağımlılık hesabına girer.
 
 ## Birlikte çalışma
 

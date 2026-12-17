@@ -44,10 +44,18 @@ async function save(content,name){
 }
 const tn=o=>{const t=T[o]||VW[o];return t?(t.schema==='public'?'':t.schema+'.')+t.name:'#'+o};
 const opts=(a,v)=>a.map(([k,l])=>`<option value="${esc(k)}"${k==v?' selected':''}>${esc(l)}</option>`).join('');
-// tk_ tables = tapu. Hidden from lists by default. Delete math still sees them.
-let tapu=false;const isTk=o=>/^tk_/i.test(T[o]?.name??''),vis=o=>tapu||!isTk(o);
+// Table groups hidden by default: tapu (tk_*) and Netcad Dashboards (the names below, matched without case,
+// only in a schema that holds at least 5 of them, so a lone 'groups' or 'project' table elsewhere stays in view).
+// Lists, diagram, indexes and Pano leave them out; delete math still sees them.
+const NDN=new Set(['nd_360_wfs','nd_agenda','nd_foreignKeys','nd_free_selectboxes','nd_free_sidetabs','nd_get_info_from_map','nd_logs','nd_poi','nd_rightclick_open','nd_selectBoxes','nd_sideAreas','nd_sideLinks','nd_summaries','area','baseMap','code_area_type','code_area_type_dashboard','code_area_type_netdash','code_border_color','code_onaction_type','code_haritatip','code_paletetextension','code_palette','code_renk_harita','code_border','code_altlik_harita','code_project_type','codetable_columns_type','codetable_layer_type','codetable_operation','codetable_target','codetable_viewer','code_seperator','code_lejant_konum','codetable_chart_type','proje_kullanici','sideTab','sideoverlay','alert','code_value_count','code_order_by','code_fixed_row_size','columns','nd_areas','code_language','codetable_chart_series_type','codetable_constantline_style','codetable_agenda_task_type','codetable_agenda_display','groups','proje_kullanici_grup','code_chart_tooltip_gosterim','code_tematik_type','code_ozgun_tematik_color_scale','code_filter_type','code_orderbytype','dashboard','md_selectboxes','md_foreignkeys','code_tarih_tip','ndl_fixed_queries','ndl_queries','code_katman_tipi','code_app_list','dashboard_lang','charts','dashboard_area','onAction_area','selectBoxes','dashboards','overLay','rightBarTab','project','proje_config'].map(s=>s.toLowerCase()));
+const GRP={tapu:'Tapu',nd:'Netcad Dashboards'};
+let tapu=false,nd=false,HID={},NDS=new Set;// HID: oid -> group of a hidden-by-default table; NDS: Netcad Dashboards schemas
+const grpOf=(schema,name)=>/^tk_/i.test(name)?'tapu':NDS.has(schema)&&NDN.has(name.toLowerCase())?'nd':'';
+function groups(){const per={};for(const t of S.tables)if(NDN.has(t.name.toLowerCase()))per[t.schema]=(per[t.schema]||0)+1;
+  NDS=new Set(Object.keys(per).filter(s=>per[s]>=5));HID={};for(const t of S.tables){const g=grpOf(t.schema,t.name);if(g)HID[t.oid]=g}}
+const grpOn=g=>g==='tapu'?tapu:nd,vis=o=>!HID[o]||grpOn(HID[o]),visRel=(schema,rel)=>{const g=grpOf(schema,rel);return!g||grpOn(g)};
 const VT=()=>S.tables.filter(t=>vis(t.oid)),VG=()=>guess.filter(g=>vis(g.child)&&vis(g.parent));
-const tkText=s=>/(^|\.)"?tk_[^.]*$/i.test(s),tkN=x=>tapu?0:[...x].filter(isTk).length;
+const tkText=s=>/(^|\.)"?tk_[^.]*$/i.test(s),tkN=x=>[...x].filter(o=>!vis(o)).length;
 // centred spinner while a screen waits for the server
 const loading=(t='Sayfa yükleniyor, lütfen bekleyin',sub='')=>`<div class="loading" role="status"><span class="spinner"></span><strong>${esc(t)}</strong>${sub?`<span class="dim">${esc(sub)}</span>`:''}</div>`;
 const tbl=(cols,rows)=>`<table><thead><tr>${cols.map(c=>`<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${rows.map(row=>`<tr>${row.map(value=>`<td><span class="cell-preview"${value?.length>28?` data-tip="${esc(value)}"`:''}>${value==null||value===''?'<span class="dim">–</span>':esc(value)}</span></td>`).join('')}</tr>`).join('')}</tbody></table>`;
@@ -181,7 +189,7 @@ let catalog={schema:'',query:'',page:0};
 const links=o=>diagramRelations().filter(f=>(f.child===o||f.parent===o)&&vis(f.child)&&vis(f.parent)).length;
 async function load(){
   S=await api('schema');T=Object.fromEntries(S.tables.map(t=>[t.oid,t]));VW=Object.fromEntries(S.views.map(v=>[v.oid,v]));erMem.clear();metadata={links:[],file:'',skipped:0};
-  S.fks=S.fks.filter(f=>T[f.child]&&T[f.parent]);DS=null;catalog={schema:'',query:'',page:0};im=newIm();guess=null;restoreMem();
+  S.fks=S.fks.filter(f=>T[f.child]&&T[f.parent]);groups();DS=null;catalog={schema:'',query:'',page:0};im=newIm();guess=null;restoreMem();
   fkByParent = new Map();
   for (const fk of S.fks) {
     if (!fkByParent.has(fk.parent)) fkByParent.set(fk.parent, []);
@@ -190,7 +198,7 @@ async function load(){
   sel=0;er={...er,schema:'',hops:99,pos:{},vb:null};
   $('#login').hidden=true;$('#login').innerHTML='';$('#app').hidden=false;$('#dbs').innerHTML=opts(S.dbs.map(d=>[d,d]),S.db);info();show(tab)}
 const hub=()=>VT().map(t=>[links(t.oid),t.oid]).sort((a,b)=>b[0]-a[0])[0]?.[1]||0;
-function info(){const n=S.tables.filter(t=>isTk(t.oid)).length;$('#tapu').checked=tapu;$('#tapun').textContent=`(${n})`;$('#info').innerHTML=[`PG ${S.version.split(' ')[0]}`,S.size,`${nf(VT().length)} tablo`].map(x=>`<span>${esc(x)}</span>`).join(' · ')}
+function info(){for(const g of Object.keys(GRP)){const n=S.tables.filter(t=>HID[t.oid]===g).length,c=$('#'+g);c.checked=grpOn(g);c.disabled=!n&&!c.checked;$(`#${g}n`).textContent=`(${nf(n)})`}$('#info').innerHTML=[`PG ${S.version.split(' ')[0]}`,S.size,`${nf(VT().length)} tablo`].map(x=>`<span>${esc(x)}</span>`).join(' · ')}
 function show(t){tab=t;
   $('#nav').innerHTML=MENU.map(([g,...k])=>`<b>${g}</b>`+k.map(x=>`<button data-t="${x}" class="${x===t?'on':''}"${x===t?' aria-current="page"':''} title="${TABS[x][0]}"><svg viewBox="0 0 24 24"><path d="${TABS[x][2]}"/></svg><span>${TABS[x][0]}</span></button>`).join('')).join('');
   $('#ttl').textContent=TABS[t][0];$('#sub').textContent=$('#sub').title=TABS[t][1];$('#svg').hidden=$('#png').hidden=t!=='er';$('#xlsx').hidden=t==='er';closeChooser();$('#chooser').hidden=!LISTED.includes(t);if(LISTED.includes(t))chooserLabel();
@@ -325,7 +333,7 @@ function erView(){
   v.onpointercancel=v.onlostpointercapture=()=>{d=null;scheduleErRender()};
   v.onpointerup=()=>{const x=d;d=null;if(!x)return;if(x.mv){scheduleErRender();if(x.g&&erKey())keepLayout();return}if(x.g?.v)return;if(er.hops===99){sel=x.g&&x.g.o!=sel?+x.g.o:0;list();draw()}else if(x.g&&x.g.o!=sel)pick(x.g.o)};
   v.addEventListener('wheel',e=>{e.preventDefault();const p=pt(e);zoom(e.deltaY>0?1.15:1/1.15,p.x,p.y)},{passive:false})}
-const erKey=()=>er.hops===99?[er.schema,er.full,er.v,tapu].join('|'):'';
+const erKey=()=>er.hops===99?[er.schema,er.full,er.v,tapu].join('|')+(nd?'|nd':''):'';
 
 // legend: one list for the screen, the printed page and the downloaded file
 const legendItems=()=>[['b','#ba3840','Tablo'],['b','#2874b5','Materialized View'],['b','#25865a','View'],['l',COL.c,'Birlikte silinir'],['l',COL.n,'Bağı kopar'],['l',COL.a,'Silmeyi engeller'],
@@ -356,7 +364,7 @@ function draw(){
     er.vb=[b[0]+b[2]/2-(side+aw/2)/s,b[1]+b[3]/2-(top+ah/2)/s,r.width/s,r.height/s]}
   v.setAttribute('viewBox',er.vb.join(' '));renderEr();const e=$('#es2');e.hidden=!sel;if(!sel)return;
   const related=new Set(diagramRelations().filter(f=>f.child===sel||f.parent===sel).map(f=>f.child===sel?f.parent:f.child)),n=tkN(related);
-  e.innerHTML=`<span><b>${esc(tn(sel))}</b> ile ilişkili tablolar</span>${related.size?`<span class="tag update">${related.size} tablo</span>`:'<span class="tag okb">ilişkili tablo yok</span>'}${n?`<span class="dim">${n} tanesi gizli tapu</span>`:''}<span style="flex:1"></span><button id="go">Kayıtlarını aç</button>`;
+  e.innerHTML=`<span><b>${esc(tn(sel))}</b> ile ilişkili tablolar</span>${related.size?`<span class="tag update">${related.size} tablo</span>`:'<span class="tag okb">ilişkili tablo yok</span>'}${n?`<span class="dim">${n} tanesi gizli tablo grubunda</span>`:''}<span style="flex:1"></span><button id="go">Kayıtlarını aç</button>`;
   $('#go').onclick=()=>show('imp')}
 
 function impOpen(){if(im.t!==sel)im=newIm(sel);im.t&&!im.rows?fetchRows():impView()}
@@ -364,7 +372,7 @@ function impView(){
   const m=$('#main');if(!im.t){m.innerHTML='<div class="empty"><p>Kayıtlarını incelemek için bir tablo seç.</p><button class="go" id="pickt">Tablo seç</button></div>';$('#pickt').onclick=()=>$('#choose').click();return}
   if(im.loading){m.innerHTML=loading('Bağlı kayıtlar inceleniyor','İlişkiler ve eşleşen kayıtlar aranıyor, lütfen bekleyin');return}
   if(im.res){m.innerHTML=`<div class="bar"><button id="ib">← Kayıtlara dön</button><span class="sp"></span></div><div id="doc" class="card pad">${impHtml(im.res)}</div>`;
-    $('#ib').onclick=()=>{im.res=null;impView()};if($('#shw'))$('#shw').onclick=()=>$('#tapu').click();
+    $('#ib').onclick=()=>{im.res=null;impView()};if($('#shw'))$('#shw').onclick=e=>{for(const g of e.target.dataset.g.split(' '))if(!grpOn(g))$('#'+g).click()};
     return}
   m.innerHTML='<div id="grid" class="card fill"></div><div id="act"></div><div id="column-filter" popover></div>';
   grid()}
@@ -473,7 +481,7 @@ const impact = run(async (selection, label) => {
 const ST={block:['block','Silmeyi engeller'],manual:['manual','Önce elle silinmeli'],delete:['delete','Birlikte silinir'],update:['update','Bağı kopar']},STO=Object.keys(ST);
 function verdictHtml(r){
   const of=s=>r.edges.filter(e=>e.status===s),cnt=a=>a.reduce((x,e)=>x+e.count,0);
-  const names=a=>{const v=[...new Set(a.filter(e=>vis(e.to)).map(e=>tn(e.to)))],h=new Set(a.filter(e=>!vis(e.to)).map(e=>e.to)).size;return v.join(', ')+(h?`${v.length?' ve ':''}${h} gizli tapu tablosu`:'')};
+  const names=a=>{const v=[...new Set(a.filter(e=>vis(e.to)).map(e=>tn(e.to)))],h=new Set(a.filter(e=>!vis(e.to)).map(e=>e.to)).size;return v.join(', ')+(h?`${v.length?' ve ':''}${h} gizli tablo`:'')};
   if(r.verdict==='blocked'){const b=of('block');return`<div class="verdict delete">Silinemez<small>${esc(names(b))} silmeyi engelliyor (${nf(cnt(b))} kayıt). Silmek için önce ${nf(r.manual)} kayıt elle silinmeli.</small></div>`}
   if(r.verdict==='unknown')return'<div class="verdict update">Tam hesaplanamadı<small>Çok sayıda bağ var, sonuç eksik olabilir. Seçimi daraltıp yeniden dene.</small></div>';
   return`<div class="verdict okb">Silinebilir<small>${r.deleted?`${nf(r.deleted)} kayıt birlikte silinir`:'Başka kayıt silinmez'}${r.updated?`, ${nf(r.updated)} kayıtta bağ kopar (değeri boşalır)`:''}.</small></div>`}
@@ -494,9 +502,9 @@ function impHtml(r){
   ${fk?`<h3>Etkilenen kayıtlar</h3><div class="impact-list">${fk}</div>`:''}
   ${meta?`<h3>Metadata ilişkileri</h3><div class="impact-list">${meta}</div>`:''}
   ${files?`<h3>Bağlı dosyalar ${q('ilgilitablo bu tablonun adı (yapi ya da YAPI), ilgilitablo_verikodu seçili kaydın anahtarı olan kayıtlar.')}</h3><div class="impact-list">${files}</div>`:''}
-  ${!fk&&!meta&&!files&&!parents?'<div class="impact-empty">İlişkili kayıt bulunamadı</div>':''}
+  ${!fk&&!meta&&!files&&!parents&&!hidden.length?'<div class="impact-empty">İlişkili kayıt bulunamadı</div>':''}
   ${parents?`<h3>Bağlı olduğu kayıtlar ${q('Seçili kaydın FK ile bağlı olduğu üst kayıtlar ve onların üstleri. Silme bunlara dokunmaz; kaydın nereye ait olduğunu gösterir.')}</h3><div class="impact-list">${parents}</div>`:''}
-  ${hidden.length?`<p class="dim">Gizlenen tapu tablolarında da eşleşen kayıtlar var. <button class="txt noprint" id="shw">Göster</button></p>`:''}
+  ${hidden.length?(g=>`<p class="dim">Gizlenen tablolarda (${g.map(x=>GRP[x]).join(', ')}) da eşleşen kayıtlar var. <button class="txt noprint" id="shw" data-g="${g.join(' ')}">Göster</button></p>`)([...new Set(hidden.map(e=>HID[e.to]).filter(Boolean))]):''}
   ${r.triggers.length?`<p class="impact-trigger"><span class="tag update">Trigger</span> ${r.triggers.map(esc).join('; ')} ${q('Silme sırasında çalışır. Yaptığı iş bu hesaba girmez.')}</p>`:''}`}
 
 /* ---- dashboard: counters and sizes as charts ---- */
@@ -524,7 +532,7 @@ async function dashView(fresh){
   try{if(fresh||!DS||Date.now()-DS.at>60000){const st=await api('stats');if(S!==s)return;DS={at:Date.now(),st}}if(d.isConnected)d.innerHTML=dashHtml(DS.st)}catch(e){if(d.isConnected)d.innerHTML=`<p>${esc(e.message)}</p>`}}
 function dashHtml(st){
   if (!guess) findGuess();
-  const db=st.db,sum=(a,f)=>a.reduce((x,y)=>x+(f(y)||0),0),ts=st.tables.filter(t=>T[t.oid]?vis(t.oid):tapu||!/^tk_/i.test(t.rel)),top=(a,f,n=12)=>[...a].sort((x,y)=>f(y)-f(x)).filter(x=>f(x)>0).slice(0,n);
+  const db=st.db,sum=(a,f)=>a.reduce((x,y)=>x+(f(y)||0),0),ts=st.tables.filter(t=>T[t.oid]?vis(t.oid):visRel(t.schema,t.rel)),top=(a,f,n=12)=>[...a].sort((x,y)=>f(y)-f(x)).filter(x=>f(x)>0).slice(0,n);
   const io=db.hit+db.read,hit=pct(db.hit,io),con=pct(db.conns,db.maxconn),xid=pct(db.xid,2**31),rb=pct(db.rollback,db.commit+db.rollback),un=pct(st.idx.unused,st.idx.all);
   const tabs=VT(),cols=tabs.flatMap(t=>t.cols),linked=new Set(S.fks.flatMap(f=>[f.child,f.parent])),noPk=st.nopk.filter(o=>T[o]&&vis(o)).length;
   const qa=[['Açıklaması olan tablo',pct(tabs.filter(t=>t.comment).length,tabs.length),'COMMENT ON TABLE ile yazılır.'],['Açıklaması olan kolon',pct(cols.filter(c=>c.c).length,cols.length),''],
@@ -613,7 +621,7 @@ function xlsx(sheets){const used=new Set,H='<?xml version="1.0" encoding="UTF-8"
 function sheets(){
   if(tab==='dict')return[['Tablolar',[['Şema','Tablo','Tahmini kayıt sayısı','Eşleşen kolonlar'],...catalogTables().map(t=>[t.schema,t.name,t.rows??'',t.hit?.join(', ')||''])]]];
   if(tab==='idx'){if(!IXR)throw Error('Önce İndeksler ekranını aç');return[['İndeksler',[['Tablo','Kolon','Tür','İndeks','İlişkili tablolar'],...IXR.map(r=>[r[0],r[1],r[2],r[3],r[4].replace(/\n/g,', ')])]]]}
-  if(tab==='dash'){if(!DS)throw Error('Pano henüz yüklenmedi');const ts=DS.st.tables.filter(t=>T[t.oid]?vis(t.oid):tapu||!/^tk_/i.test(t.rel));
+  if(tab==='dash'){if(!DS)throw Error('Pano henüz yüklenmedi');const ts=DS.st.tables.filter(t=>T[t.oid]?vis(t.oid):visRel(t.schema,t.rel));
     return[['Tablolar',[['Tablo','Veri (bayt, tahmini)','TOAST (bayt, tahmini)','İndeks (bayt, tahmini)','Canlı kayıt','Ölü kayıt','Tam tarama','Tam taramada okunan','İndeksle okuma','Eklenen','Güncellenen','Silinen','Son vacuum'],
       ...ts.map(t=>[T[t.oid]?tn(t.oid):t.rel,t.data,t.toast,t.index,t.live,t.dead,t.seq,t.seqrows,t.idx,t.ins,t.upd,t.del,t.vac??''])]]]}
   if(tab==='imp'){const r=im.res;
@@ -664,7 +672,7 @@ const tip=e=>{const t=e.target.closest?.('[data-tip]'),p=$('#tip');if(!t?.datase
 document.addEventListener('pointerover',tip);document.addEventListener('focusin',tip);document.addEventListener('focusout',()=>$('#tip').hidden=true);
 document.addEventListener('click',e=>{const b=e.target.closest('[data-copy]');if(b)navigator.clipboard.writeText(b.dataset.copy).then(()=>msg('Kopyalandı'),()=>msg('Kopyalanamadı',1));if(e.target.closest('summary .q'))e.preventDefault()});
 $('#bye').onclick=run(async()=>{try{await api('logout')}finally{tok=sessionStorage.tok='';login()}});
-$('#tapu').onchange=()=>{tapu=$('#tapu').checked;er.pos={};er.vb=null;if(!vis(sel)){sel=0;im=newIm()}info();show(tab)};
+$('#tapu').onchange=$('#nd').onchange=()=>{tapu=$('#tapu').checked;nd=$('#nd').checked;er.pos={};er.vb=null;if(!vis(sel)){sel=0;im=newIm()}info();show(tab)};
 $('#nav').onclick=e=>{const b=e.target.closest('[data-t]');if(b)show(b.dataset.t)};
 $('#lq').oninput=list;$('#li').onclick=e=>{const b=e.target.closest('[data-o]');if(b){if(tab==='er')er.hops=Number(b.dataset.o)?1:99;pick(b.dataset.o);$('#choose').focus()}};
 $('#dbs').onchange=run(async()=>{try{await api('switch',{db:$('#dbs').value});await load()}catch(e){$('#dbs').value=S.db;throw e}});
