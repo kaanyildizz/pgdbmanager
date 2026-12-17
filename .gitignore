@@ -3,3 +3,4 @@
 /tests/.calisma
 *.pdf
 *.zip
+!/indir/*.zip

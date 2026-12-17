@@ -2,7 +2,7 @@
 
 PostgreSQL için masaüstü araç. Veritabanını yalnız okur.
 
-`pgdbmanager.exe` dosyasına çift tıkla, yönetici iznine Evet de. Kendi penceresi açılır. Pencereyi kapatınca araç kapanır. Kurulum yok. Microsoft Edge WebView2 gerekir (Windows 11'de hazır gelir).
+`pgdbmanager.exe` dosyasına çift tıkla; yönetici izni istemez. Kendi penceresi açılır. Pencereyi kapatınca araç kapanır. Kurulum yok. Microsoft Edge WebView2 gerekir (Windows 11'de hazır gelir).
 
 ## Ekranlar
 

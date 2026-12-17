@@ -13,6 +13,15 @@ pgAdmin'de olmayan işlere odaklanır:
 
 Ekranların kullanıcı anlatımı: [docs/KULLANIM.md](docs/KULLANIM.md). Exe ile birlikte `OKU.txt` adıyla dağıtılır.
 
+## İndirme
+
+Hazır paket bu deponun **[`indir`](indir)** klasöründedir: **[indir/pgdbmanager-0.1.0.zip](indir/pgdbmanager-0.1.0.zip)**
+
+1. Bağlantıyı açın, sağ üstteki indirme düğmesine (**Download raw file**) basın.
+2. Zip'i bir klasöre açın, `pgdbmanager.exe`'yi çalıştırın. Kurulum ve yönetici izni gerekmez.
+
+Paketin içinde `pgdbmanager.exe` ve kullanım kılavuzu (`OKU.txt`) vardır. `indir` klasöründeki paket her zaman en güncel sürümdür.
+
 ## Gerekenler
 
 | Ne | Neden |
@@ -26,11 +35,13 @@ Ekranların kullanıcı anlatımı: [docs/KULLANIM.md](docs/KULLANIM.md). Exe il
 ## Derle, çalıştır
 
 ```powershell
-cargo run                    # geliştirme sürümü, yönetici izni istemez
-cargo build --release        # dağıtım exe'si: target\release\pgdbmanager.exe, yönetici izni ister
+cargo run                    # geliştirme sürümü
+cargo build --release        # dağıtım exe'si: target\release\pgdbmanager.exe
 ```
 
-Dağıtım paketi: `target\release\pgdbmanager.exe` + `docs\KULLANIM.md` (adı `OKU.txt`).
+İki sürüm de yönetici izni istemez; uygulama yalnız okur, sistemde bir şey değiştirmez.
+
+Dağıtım paketi: `target\release\pgdbmanager.exe` + `docs\KULLANIM.md` (adı `OKU.txt`). Yeni sürümde bu iki dosya `pgdbmanager-0.1.0` klasöründe zip'lenir ve `indir\` klasöründeki paketin yerine konur.
 
 ## Test
 
@@ -61,7 +72,7 @@ src/tools.rs      Raporlar, yetim kayıt, geometri denetimi, yapı listesi
 src/*.sql         Katalog sorguları; reports.sql başlığı: -- @grup|başlık|not[|i]
 src/index.html    Pencere düzeni ve stiller
 src/app.js        Ekranlar, metadata okuma, diyagram ve kullanıcı işlemleri
-build.rs          Manifest (release = yönetici) ve ikon
+build.rs          Manifest (yönetici izni istemez) ve ikon
 ```
 
 Sayfa ve API ağ portu açmadan, uygulama içi `app.localhost` protokolüyle çalışır.
