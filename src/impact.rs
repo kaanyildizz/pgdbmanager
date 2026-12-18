@@ -65,6 +65,17 @@ pub struct Pick {
     /// rows list only: order by this column
     #[serde(default)]
     pub sort: Option<Sort>,
+    /// rows list only: rows whose columns hold one of these value sets (a metadata link followed for many rows at once)
+    #[serde(default)]
+    among: Option<Among>,
+    /// rows list only: the whole filtered list with whole cells, for the Excel file
+    #[serde(default)]
+    pub full: bool,
+}
+#[derive(Deserialize)]
+struct Among {
+    cols: Vec<String>,
+    vals: Vec<Vec<String>>,
 }
 #[derive(Deserialize)]
 pub struct Sort {
@@ -86,7 +97,18 @@ impl Rel {
 
     /// WHERE text + bound values. Every value is a text[] parameter.
     pub fn filter(&self, p: &Pick) -> R<(String, Vec<Vec<String>>)> {
-        let (mut sql, mut args) = (vec!["true".to_string()], vec![]);
+        let (mut sql, mut args): (_, Vec<Vec<String>>) = (vec!["true".to_string()], vec![]);
+        // rows that match one of the value sets, column by column
+        let one = |(i, c): (usize, &String)| {
+            let t = self.ty(c)?;
+            Ok(if t.is_empty() { format!("({}) = k.a{i}", txt(c)) } else { format!("c.{} = k.a{i}::{t}", qi(c)) })
+        };
+        let mut sets = |on: Vec<String>, n: usize, vals: &[Vec<String>]| {
+            let ps: Vec<_> = (1..=n).map(|i| format!("${}::text[]", args.len() + i)).collect();
+            let names: Vec<_> = (0..n).map(|i| format!("a{i}")).collect();
+            sql.push(format!("EXISTS (SELECT 1 FROM unnest({}) k({}) WHERE {})", ps.join(","), names.join(","), on.join(" AND ")));
+            args.extend((0..n).map(|i| vals.iter().map(|k| k[i].clone()).collect()));
+        };
         if !p.keys.is_empty() {
             let n = if self.pk.is_empty() { 2 } else { self.pk.len() };
             if p.keys.iter().any(|k| k.len() != n) {
@@ -95,16 +117,16 @@ impl Rel {
             let on: Vec<String> = if self.pk.is_empty() {
                 vec!["c.tableoid = k.a0::oid AND c.ctid = k.a1::tid".into()]
             } else {
-                let one = |(i, c): (usize, &String)| {
-                    let t = self.ty(c)?;
-                    Ok(if t.is_empty() { format!("({}) = k.a{i}", txt(c)) } else { format!("c.{} = k.a{i}::{t}", qi(c)) })
-                };
                 self.pk.iter().enumerate().map(one).collect::<R<_>>()?
             };
-            let ps: Vec<_> = (1..=n).map(|i| format!("${i}::text[]")).collect();
-            let names: Vec<_> = (0..n).map(|i| format!("a{i}")).collect();
-            sql.push(format!("EXISTS (SELECT 1 FROM unnest({}) k({}) WHERE {})", ps.join(","), names.join(","), on.join(" AND ")));
-            args.extend((0..n).map(|i| p.keys.iter().map(|k| k[i].clone()).collect()));
+            sets(on, n, &p.keys);
+        }
+        if let Some(a) = &p.among {
+            let n = a.cols.len();
+            if n == 0 || a.vals.is_empty() || a.vals.iter().any(|v| v.len() != n) {
+                return Err("Değerler kolonlara uymuyor".into());
+            }
+            sets(a.cols.iter().enumerate().map(one).collect::<R<_>>()?, n, &a.vals);
         }
         for c in &p.conds {
             let (t, col) = (self.ty(&c.col)?, format!("c.{}", qi(&c.col)));
@@ -146,6 +168,10 @@ impl Rel {
     }
     /// Short text of each column.
     pub fn cells(&self) -> String {
+        self.cells_cut(120)
+    }
+    /// Text of each column, cut after `n` letters.
+    pub fn cells_cut(&self, n: usize) -> String {
         let p: Vec<_> = self
             .cols
             .iter()
@@ -153,7 +179,7 @@ impl Rel {
                 if self.skip.contains(k) {
                     format!("CASE WHEN c.{} IS NULL THEN NULL ELSE '[Veri önizlemesi yok]' END", qi(k))
                 } else {
-                    format!("left({}, 120)", txt(k))
+                    format!("left({}, {n})", txt(k))
                 }
             })
             .collect();

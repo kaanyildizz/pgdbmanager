@@ -21,4 +21,8 @@ INSERT INTO yapi VALUES (1, 'A'), (2, 'B');
 INSERT INTO yapi_ruhsati VALUES (1);
 INSERT INTO dosya (ilgilitablo, ilgilitablo_verikodu, dosyaadi) VALUES
   ('yapi', '1', 'dogru-1'), ('YAPI', '1', 'dogru-2'), ('yapi_ruhsati', '1', 'yanlis-ruhsat'), ('yapi', 'abc', 'yanlis-kod'), ('yapi', '2', 'yapi-2');
+-- Kodu tamsayı kolonda tutan ikinci dosya tablosu: kolon olduğu gibi karşılaştırılır.
+CREATE TABLE belge (objectid serial PRIMARY KEY, ilgilitablo text, ilgilitablo_verikodu integer, dosyaadi text);
+INSERT INTO belge (ilgilitablo, ilgilitablo_verikodu, dosyaadi) VALUES
+  ('yapi', 1, 'tam-1'), (' Yapi ', 2, 'tam-2'), ('yapi_ruhsati', 1, 'tam-yanlis'), ('yapi', NULL, 'tam-bos');
 RESET search_path;

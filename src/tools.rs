@@ -144,13 +144,20 @@ pub async fn files(State(app): State<App>, h: HeaderMap, Json(p): Json<Pick>) ->
     tx.batch_execute("SAVEPOINT s").await?;
     let mut hits = vec![];
     for (oid, d, a, b) in found {
-        let (a, b) = (txt(&a), txt(&b));
+        // A whole-number column is compared as it is, so an index on it is used.
+        // A text code that is not a plain number never matches, and never breaks the query.
+        let code = if matches!(d.ty(&b)?, "smallint" | "integer" | "bigint") {
+            format!("c.{}", qi(&b))
+        } else {
+            let b = txt(&b);
+            format!("CASE WHEN btrim({b}) ~ '^[0-9]{{1,18}}$' THEN btrim({b})::int8 END")
+        };
+        let a = txt(&a);
         // ASCII-only lower case: lower() would follow the server locale (YAPI -> yapı in Turkish).
-        // A code that is not a plain number never matches, and never breaks the query.
         let q = format!(
             "SELECT count(*) OVER (), {} FROM {} c
-             WHERE translate(btrim({a}), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') = (${n}::text[])[1]
-               AND CASE WHEN btrim({b}) ~ '^[0-9]{{1,18}}$' THEN btrim({b})::int8 END IN ({ids})
+             WHERE {code} IN ({ids})
+               AND translate(btrim({a}), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') = (${n}::text[])[1]
              LIMIT 100",
             d.cells(),
             d.from()

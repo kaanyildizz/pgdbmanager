@@ -477,28 +477,37 @@ async function metadataHits(me){
       if(from!==me.t)continue;
       // file links need the ilgilitablo check too: /api/files does them
       if([...cols,...target].some(c=>/^ilgilitablo_verikodu$/i.test(c)))continue;
+      // every selected row of one link in one question, not one question per row
+      const sets=new Map();
       for(const row of selected){
         const values=cols.map(c=>row.v[me.rows.cols.indexOf(c)]);
         if(values.some(v=>v==null))continue;
-        jobs.push({to,target,values});
+        sets.set(JSON.stringify(values),values);
       }
+      const vals=[...sets.values()];
+      for(let i=0;i<vals.length;i+=500)jobs.push({to,target,vals:vals.slice(i,i+500)});
     }
   }
   const hits=new Map();let next=0;
+  const take=(job,found)=>{
+    if(!found.rows.length)return;
+    const key=job.to+'|'+job.target.join(',');
+    if(!hits.has(key))hits.set(key,{to:job.to,cols:found.cols,rows:[],seen:new Set,more:false});
+    const hit=hits.get(key);
+    for(const row of found.rows){const k=JSON.stringify(row.v);if(hit.seen.has(k))continue;if(hit.rows.length<100){hit.seen.add(k);hit.rows.push(row.v)}else hit.more=true}
+    if(found.more)hit.more=true;
+  };
   await Promise.all(Array.from({length:Math.min(6,jobs.length)},async()=>{
     while(next<jobs.length&&im===me){
-      const job=jobs[next++],key=job.to+'|'+job.target.join(',');
-      try{
-        const found=await api('rows',{table:job.to,conds:job.target.map((col,i)=>({col,op:'=',val:job.values[i]}))});
-        if(!found.rows.length)continue;
-        if(!hits.has(key))hits.set(key,{to:job.to,cols:found.cols,rows:[],more:false});
-        const hit=hits.get(key);
-        for(const row of found.rows){if(hit.rows.length<100&&!hit.rows.some(r=>JSON.stringify(r)===JSON.stringify(row.v)))hit.rows.push(row.v);else hit.more=true}
-        if(found.more)hit.more=true;
-      }catch{}
+      const job=jobs[next++];
+      try{take(job,await api('rows',{table:job.to,among:{cols:job.target,vals:job.vals}}))}
+      catch{
+        // a value that does not fit the other column's type (text against a number) fails the whole set: ask one by one, skip the misfits
+        for(const values of job.vals){if(im!==me)break;try{take(job,await api('rows',{table:job.to,among:{cols:job.target,vals:[values]}}))}catch{}}
+      }
     }
   }));
-  return [...hits.values()];
+  return [...hits.values()].map(({seen,...hit})=>hit);
 }
 const impact = run(async (selection, label) => {
   const current=im,id=++current.impactId;current.loading=true;if(tab==='imp')impView();
@@ -651,14 +660,18 @@ function xlsx(sheets){const used=new Set,H='<?xml version="1.0" encoding="UTF-8"
     ['xl/styles.xml',`${H}<styleSheet xmlns="${XNS}"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="3" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`],
     ...sheets.map(([,rows],i)=>[`xl/worksheets/sheet${i+1}.xml`,sheetXml(rows)])])}
 // what the open screen shows, as sheets: [name, rows], first row = headers
-function sheets(){
+async function sheets(){
   if(tab==='dict')return[['Tablolar',[['Şema','Tablo','Tahmini kayıt sayısı','Eşleşen kolonlar'],...catalogTables().map(t=>[t.schema,t.name,t.rows??'',t.hit?.join(', ')||''])]]];
   if(tab==='idx'){if(!IXR)throw Error('Önce İndeksler ekranını aç');return[['İndeksler',[['Tablo','Kolon','Tür','İndeks','İlişkili tablolar'],...IXR.map(r=>[r[0],r[1],r[2],r[3],r[4].replace(/\n/g,', ')])]]]}
   if(tab==='dash'){if(!DS)throw Error('Pano henüz yüklenmedi');const ts=DS.st.tables.filter(t=>T[t.oid]?vis(t.oid):visRel(t.schema,t.rel));
     return[['Tablolar',[['Tablo','Veri (bayt, tahmini)','TOAST (bayt, tahmini)','İndeks (bayt, tahmini)','Canlı kayıt','Ölü kayıt','Tam tarama','Tam taramada okunan','İndeksle okuma','Eklenen','Güncellenen','Silinen','Son vacuum'],
       ...ts.map(t=>[T[t.oid]?tn(t.oid):t.rel,t.data,t.toast,t.index,t.live,t.dead,t.seq,t.seqrows,t.idx,t.ins,t.upd,t.del,t.vac??''])]]]}
   if(tab==='imp'){const r=im.res;
-    if(!r){const g=im.rows;if(!g?.rows?.length)throw Error('Önce bir tablo seç');return[[tn(im.t),[g.cols,...g.rows.map(x=>x.v)]]]}
+    if(!r){if(!im.rows?.rows?.length)throw Error('Önce bir tablo seç');
+      // not the page on the screen: every row the filter leaves, in the same order, with whole cells
+      const g=await api('rows',{table:im.t,conds:im.conds.map(c=>({...c})),sort:im.sort,full:true}),out=[[tn(im.t),[g.cols,...g.rows.map(x=>x.v)]]];
+      if(g.more)out.push(['Not',[[`Tabloda daha çok kayıt var: ilk ${nf(g.rows.length)} kayıt yazıldı. Tamamı için filtreyle daralt.`]]]);
+      return out}
     const sum=[['Bölüm','Tablo','Durum','Kayıt sayısı','Dosyadaki örnek','Not'],['Seçim',tn(r.root),{blocked:'Silinemez',unknown:'Tam hesaplanamadı'}[r.verdict]||'Silinebilir',r.selected,'',cut(im.label,300)]],out=[['Özet',sum]];
     const add=(part,e,state,count,note)=>{sum.push([part,tn(e.to),state,count,e.rows?.length||0,note]);if(e.rows?.length)out.push([tn(e.to),[e.cols,...e.rows]])};
     for(const e of r.edges.filter(e=>vis(e.to)))add('Etkilenen kayıtlar',e,(ST[e.status]||[,e.status])[1],e.count,e.from!==r.root?tn(e.from)+' kaydı üzerinden':'');
@@ -667,7 +680,7 @@ function sheets(){
     for(const e of (r.parents?.edges||[]).filter(e=>vis(e.to)))add('Bağlı olduğu kayıtlar',e,e.level===1?'Doğrudan':e.level+'. basamak',e.count,e.on.join(', ')+' ile');
     return out}
   throw Error('Bu ekranın Excel çıktısı yok')}
-$('#xlsx').onclick=run(async()=>{const x=sheets();await save(()=>xlsx(x),`${S.db}-${TABS[tab][0]}.xlsx`);$('#menu').hidden=true});
+$('#xlsx').onclick=run(async()=>{const x=await sheets();await save(()=>xlsx(x),`${S.db}-${TABS[tab][0]}.xlsx`);$('#menu').hidden=true});
 const MM={A4:[210,297],A3:[297,420],A2:[420,594],A1:[594,841],A0:[841,1189]};
 // Too small to read on one sheet: the first page shows the whole diagram with the parts marked,
 // then one page per part at a readable size. At most 60 parts; a bigger paper gives fewer.

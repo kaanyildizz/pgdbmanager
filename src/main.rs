@@ -283,6 +283,9 @@ async fn stats(State(app): State<App>, h: HeaderMap, Json(_): Json<Value>) -> R<
     json_sql(&who(&app, &h)?.1, include_str!("stats.sql")).await
 }
 
+/// Excel file of the rows list: most rows it takes, and most letters of a cell (the limit of an Excel cell).
+const EXPORT_ROWS: usize = 50_000;
+const EXPORT_CELL: usize = 32_767;
 async fn rows(State(app): State<App>, h: HeaderMap, Json(p): Json<Pick>) -> R<Json<Value>> {
     let mut cl = open(&who(&app, &h)?.1).await?;
     let key = cl.key.clone();
@@ -308,11 +311,12 @@ async fn rows(State(app): State<App>, h: HeaderMap, Json(p): Json<Pick>) -> R<Js
     } else {
         format!("ORDER BY {}", ord.join(", "))
     };
-    let off = u64::from(p.page.min(100_000)) * 100;
-    let q = format!("SELECT {}, {} FROM {} c WHERE {cond} {ord} LIMIT 101 OFFSET {off}", r.key_cells(), r.cells(), r.name);
+    // a page of short cells for the screen, or the whole list with whole cells for the Excel file
+    let (max, cut, off) = if p.full { (EXPORT_ROWS, EXPORT_CELL, 0) } else { (100, 120, u64::from(p.page.min(100_000)) * 100) };
+    let q = format!("SELECT {}, {} FROM {} c WHERE {cond} {ord} LIMIT {} OFFSET {off}", r.key_cells(), r.cells_cut(cut), r.name, max + 1);
     let mut found = tx.query(&q, &impact::refs(&args)).await?;
-    let more = found.len() > 100;
-    found.truncate(100);
+    let more = found.len() > max;
+    found.truncate(max);
     let out: Vec<Value> = found.iter().map(|x| json!({"key": x.get::<_, Vec<String>>(0), "v": x.get::<_, Vec<Option<String>>>(1)})).collect();
     Ok(Json(json!({"cols": r.cols, "pk": r.pk, "rows": out, "more": more, "page": p.page})))
 }

@@ -1,8 +1,4 @@
--- lk: tables under a heavy lock (ALTER, VACUUM FULL). Expression functions would wait there, so skip them.
 -- No file size function here (pg_database_size, pg_total_relation_size): they stat every file, tens of seconds on a big database.
-WITH lk AS (SELECT ARRAY(
-  SELECT l.relation FROM pg_locks l WHERE l.mode = 'AccessExclusiveLock' AND l.relation IS NOT NULL
-  UNION SELECT i.indrelid FROM pg_locks l JOIN pg_index i ON i.indexrelid = l.relation WHERE l.mode = 'AccessExclusiveLock') AS ids)
 SELECT json_build_object(
  'db', current_database(),
  'version', current_setting('server_version'),
@@ -14,19 +10,28 @@ SELECT json_build_object(
      s.rows,
      (SELECT coalesce(json_agg(json_build_object(
          'n', a.attname, 't', format_type(a.atttypid, a.atttypmod), 'nn', a.attnotnull,
-         'd', CASE WHEN c.oid = ANY ((SELECT ids FROM lk)::oid[]) THEN NULL ELSE pg_get_expr(d.adbin, d.adrelid) END, 'c', col_description(c.oid, a.attnum),
-         'pk', EXISTS (SELECT 1 FROM pg_index i WHERE i.indrelid = c.oid AND i.indisprimary AND a.attnum = ANY (i.indkey::int2[]))
+         'c', col_description(c.oid, a.attnum), 'pk', a.attnum = ANY (pk.cols)
        ) ORDER BY a.attnum), '[]')
-      FROM pg_attribute a LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+      FROM pg_attribute a
       WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped) AS cols
    FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+   -- key columns, read once for the table
+   CROSS JOIN LATERAL (SELECT coalesce((SELECT i.indkey::int2[] FROM pg_index i WHERE i.indrelid = c.oid AND i.indisprimary), '{}') AS cols) pk
+   -- Row estimate; NULL if the table was never analyzed. PG14+ says so with -1. Older versions say 0, the same
+   -- as for an empty table: there an empty one counts only if the counters remember an ANALYZE or a VACUUM.
    CROSS JOIN LATERAL (
-     -- partitioned table: add up its parts
-     WITH RECURSIVE x AS (
-       SELECT c.oid AS id UNION ALL
-       SELECT i.inhrelid FROM pg_inherits i JOIN x ON i.inhparent = x.id WHERE c.relkind = 'p')
-     SELECT (sum(k.reltuples) FILTER (WHERE k.relkind <> 'p' AND k.reltuples >= 0))::int8 AS rows
-     FROM x JOIN pg_class k ON k.oid = x.id) s
+     SELECT CASE WHEN c.relkind = 'r' THEN (
+       SELECT c.reltuples::int8 WHERE c.reltuples > 0 OR c.reltuples = 0 AND (c.relpages > 0 OR current_setting('server_version_num')::int >= 140000
+         OR num_nonnulls(pg_stat_get_last_analyze_time(c.oid), pg_stat_get_last_autoanalyze_time(c.oid), pg_stat_get_last_vacuum_time(c.oid), pg_stat_get_last_autovacuum_time(c.oid)) > 0)
+     ) ELSE (
+       -- partitioned table: add up its parts
+       WITH RECURSIVE x AS (
+         SELECT c.oid AS id UNION ALL
+         SELECT i.inhrelid FROM pg_inherits i JOIN x ON i.inhparent = x.id)
+       SELECT sum(k.reltuples)::int8 FROM x JOIN pg_class k ON k.oid = x.id
+       WHERE k.relkind <> 'p' AND (k.reltuples > 0 OR k.reltuples = 0 AND (k.relpages > 0 OR current_setting('server_version_num')::int >= 140000
+         OR num_nonnulls(pg_stat_get_last_analyze_time(k.oid), pg_stat_get_last_autoanalyze_time(k.oid), pg_stat_get_last_vacuum_time(k.oid), pg_stat_get_last_autovacuum_time(k.oid)) > 0))
+     ) END AS rows) s
    WHERE c.relkind IN ('r', 'p') AND NOT c.relispartition
      AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema') t),
  'indexes', (SELECT coalesce(json_agg(json_build_object('oid',i.indrelid::int8,'method',m.amname,
@@ -41,24 +46,29 @@ SELECT json_build_object(
        WHERE e.extname='postgis' AND t.typname IN ('geometry','geography')
      UNION ALL SELECT t.oid FROM pg_type t JOIN spatial_types base ON t.typbasetype=base.oid)
    SELECT coalesce(json_agg(json_build_object('oid',c.oid::int8,'schema',n.nspname,'table',c.relname,'col',a.attname)
-     ORDER BY n.nspname,c.relname,a.attnum),'[]') FROM pg_attribute a JOIN spatial_types t ON t.oid=a.atttypid
+     ORDER BY n.nspname,c.relname,a.attnum),'[]') FROM pg_attribute a
      JOIN pg_class c ON c.oid=a.attrelid JOIN pg_namespace n ON n.oid=c.relnamespace
-     WHERE a.attnum>0 AND NOT a.attisdropped AND c.relkind IN ('r','p','m') AND NOT c.relispartition AND n.nspname !~ '^pg_' AND n.nspname<>'information_schema'),
+     -- no PostGIS: the columns are not read at all
+     WHERE EXISTS (SELECT 1 FROM spatial_types) AND a.atttypid = ANY (ARRAY(SELECT t.oid FROM spatial_types t)) AND a.attnum>0 AND NOT a.attisdropped AND c.relkind IN ('r','p','m') AND NOT c.relispartition AND n.nspname !~ '^pg_' AND n.nspname<>'information_schema'),
  'fks', (SELECT coalesce(json_agg(f ORDER BY f.name), '[]') FROM (
    SELECT k.conname AS name, k.conrelid::int8 AS child, k.confrelid::int8 AS parent, k.confdeltype AS act,
      -- SET NULL on a NOT NULL column, or SET DEFAULT on one with no default: the delete fails, so it blocks
-     k.confdeltype IN ('n', 'd') AND EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = k.conrelid AND a.attnum = ANY (k.conkey) AND a.attnotnull
+     k.confdeltype IN ('n', 'd') AND EXISTS (SELECT 1 FROM unnest(k.conkey) u(n) JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = u.n WHERE a.attnotnull
        AND (k.confdeltype = 'n' OR NOT a.atthasdef)
        AND (coalesce(jsonb_typeof(to_jsonb(k)->'confdelsetcols'), 'null') <> 'array' OR to_jsonb(k)->'confdelsetcols' @> to_jsonb(a.attnum))) AS bad,
      -- one to one: a plain unique index on exactly the FK columns
      EXISTS (SELECT 1 FROM pg_index i WHERE i.indrelid = k.conrelid AND i.indisunique AND i.indisvalid AND i.indpred IS NULL AND i.indexprs IS NULL
        AND (i.indkey::int2[])[0:i.indnkeyatts - 1] @> k.conkey AND (i.indkey::int2[])[0:i.indnkeyatts - 1] <@ k.conkey) AS uq,
      -- optional: a child row may point to no parent
-     EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = k.conrelid AND a.attnum = ANY (k.conkey) AND NOT a.attnotnull) AS opt,
-     ARRAY(SELECT a.attname FROM unnest(k.conkey) WITH ORDINALITY u(n, o) JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = u.n ORDER BY o) AS cc,
-     ARRAY(SELECT a.attname FROM unnest(k.confkey) WITH ORDINALITY u(n, o) JOIN pg_attribute a ON a.attrelid = k.confrelid AND a.attnum = u.n ORDER BY o) AS pc
+     ch.opt, ch.cc,
+     ARRAY(SELECT (SELECT a.attname FROM pg_attribute a WHERE a.attrelid = k.confrelid AND a.attnum = u.n) FROM unnest(k.confkey) WITH ORDINALITY u(n, o) ORDER BY o) AS pc
    FROM pg_constraint k
-   WHERE k.contype = 'f' AND coalesce(to_jsonb(k)->>'conparentid', '0') = '0') f),
+   -- columns of the child side, each found by its number
+   CROSS JOIN LATERAL (
+     SELECT coalesce(bool_or(NOT a.attnotnull), false) AS opt, coalesce(array_agg(a.attname ORDER BY u.o), '{}') AS cc
+     FROM unnest(k.conkey) WITH ORDINALITY u(n, o) CROSS JOIN LATERAL (SELECT x.attname, x.attnotnull FROM pg_attribute x WHERE x.attrelid = k.conrelid AND x.attnum = u.n) a) ch
+   -- the copy of a key on each partition is left out (conparentid: PG11+, as indnkeyatts above)
+   WHERE k.contype = 'f' AND k.conparentid = 0) f),
  -- views and the tables (or views) they read from. Extension views are left out.
  'views', (SELECT coalesce(json_agg(v ORDER BY v.schema, v.name), '[]') FROM (
    SELECT c.oid::int8 AS oid, n.nspname AS schema, c.relname AS name, c.relkind = 'm' AS mat, obj_description(c.oid, 'pg_class') AS comment,

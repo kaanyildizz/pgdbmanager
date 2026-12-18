@@ -11,5 +11,5 @@ CROSS JOIN LATERAL (
   SELECT array_agg(a.attname::text) AS cols, bool_or(a.attnotnull AND (k.confdeltype = 'n' OR NOT a.atthasdef)) AS nn FROM pg_attribute a
   WHERE a.attrelid = k.conrelid AND a.attnum = ANY (k.conkey)
     AND (coalesce(jsonb_typeof(to_jsonb(k)->'confdelsetcols'), 'null') <> 'array' OR to_jsonb(k)->'confdelsetcols' @> to_jsonb(a.attnum))) s
-WHERE k.contype = 'f' AND coalesce(to_jsonb(k)->>'conparentid', '0') = '0'
+WHERE k.contype = 'f' AND k.conparentid = 0
 ORDER BY k.conname
