@@ -13,7 +13,7 @@ const c = (method, params = {}) => new Promise(r => { p[++n] = r; s.send(JSON.st
 const js = async e => { const r = await c('Runtime.evaluate', { expression: `(async()=>{const ww=ms=>new Promise(r=>setTimeout(r,ms));const until=async(f,ms=30000)=>{const t=Date.now();while(!(await f())){if(Date.now()-t>ms)throw Error('zaman aşımı: '+f);await ww(40)}};${e}})()`, awaitPromise: true, returnByValue: true }); return r.exceptionDetails ? 'EXC ' + r.exceptionDetails.exception.description : r.result.value; };
 const api = async (a, b = {}) => JSON.parse(await js(`try{return JSON.stringify(await api(${JSON.stringify(a)},${JSON.stringify(b)}))}catch(e){return JSON.stringify({error:e.message})}`));
 const ok = (name, v, more = '') => { if (!v) bad++; console.log(v ? 'OK  ' : 'FAIL', name, v ? '' : typeof more === 'string' ? more : JSON.stringify(more)); };
-const connect = user => js(`try{tok=(await api('connect',{host:'127.0.0.1',port:${PORT},user:'${user}',password:'',db:'demo',ssl:'prefer'})).token;await load();return 'ok'}catch(e){return e.message}`);
+const connect = (user, db = 'demo') => js(`try{tok=(await api('connect',{host:'127.0.0.1',port:${PORT},user:'${user}',password:'',db:'${db}',ssl:'prefer'})).token;await load();return 'ok'}catch(e){return e.message}`);
 await c('Runtime.enable');
 
 /* ---- files, written here: only the shapefile parts are kept in tests/fx ---- */
@@ -41,6 +41,9 @@ const F = {
   ek3: put('ek3.csv', 'id;ad;deger\n100;Yüz yeni;10\n102;Yüz iki;3\n'),
   bozuk: put('bozuk.csv', 'ad;deger\nİyi;1\nKötü;elma\n'),
   cift: put('cift.csv', 'kod;ad\nA;bir\nB;iki\nA;yine\n'),
+  cocuk: put('cocuk.csv', 'ust_id;ad\n1;a\n5;b\n'),
+  bos: put('bos.csv', 'ad;deger\nyeni 1;3\nyeni 2;9\n'),
+  bos2: put('bos2.csv', 'ad;deger\nyeni 1;3\nyeni 2;4\n'),
   gj: put('pt.geojson', '{"type":"FeatureCollection","features":[{"type":"Feature","properties":{"no":1,"ad":"Ankara","etiket":{"a":1}},"geometry":{"type":"Point","coordinates":[32.85,39.92,870]}},{"type":"Feature","properties":{"no":2,"ad":"İzmir"},"geometry":{"type":"MultiPolygon","coordinates":[[[[27,38],[27,38.1],[27.1,38.1],[27.1,38],[27,38]]]]}},{"type":"Feature","properties":{"no":3,"ad":"yok"},"geometry":null}]}'),
   kml: put('yer.kml', '<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><Placemark><name>Kızılay</name><description>Meydan</description><ExtendedData><Data name="tur"><value>meydan</value></Data></ExtendedData><Point><coordinates>32.8541,39.9208,0</coordinates></Point></Placemark><Placemark><name>Park</name><Polygon><outerBoundaryIs><LinearRing><coordinates>32.85,39.92,0 32.86,39.92,0 32.86,39.93,0 32.85,39.93,0 32.85,39.92,0</coordinates></LinearRing></outerBoundaryIs><innerBoundaryIs><LinearRing><coordinates>32.853,39.923,0 32.857,39.923,0 32.857,39.927,0 32.853,39.927,0 32.853,39.923,0</coordinates></LinearRing></innerBoundaryIs></Polygon></Placemark></Document></kml>'),
   zip: put('poly.zip', zip(['shp', 'dbf', 'prj', 'cpg', 'shx'].map(k => ['veri/poly.' + k, fs.readFileSync(shp(k))]))),
@@ -57,6 +60,7 @@ const F = {
   ].map(([k, v]) => [k, Buffer.from(v)]))),
 };
 for (const k of ['shp', 'dbf', 'cpg', 'shx']) fs.copyFileSync(shp(k), 'yok.' + k);// the same shapes with no .prj beside them
+F.kmz = put('yer.kmz', zip([['doc.kml', fs.readFileSync(F.kml)]]));
 
 /* ---- the screen ---- */
 async function open(files) {
@@ -72,12 +76,15 @@ const press = (set = '', go = true) => js(`${set};aktarDraw();const o={ready:iaR
 const old = name => `iaAct('mode:old');iaSet('table',${JSON.stringify(name)});await until(()=>ia.tgt||ia.terr)`;
 
 console.log(t.url, await connect('demo'));
-psql(`drop table if exists ak_kisi, ak_poly, ak_poly3, ak_yok, ak_yx, ak_gj, ak_kml, ak_xl, ak_seri, ak_elle, ak_tek, ak_ham, ak_hedef, ak_okur cascade;
+psql(`drop table if exists ak_kisi, ak_poly, ak_poly3, ak_yok, ak_yx, ak_gj, ak_kml, ak_xl, ak_seri, ak_elle, ak_tek, ak_ham, ak_hedef, ak_okur, ak_cocuk, ak_ust, ak_bos, ak_kmz, ak_birak cascade;
 create table ak_seri(id serial primary key, ad text not null, deger numeric(10,2));
 insert into ak_seri(id, ad) select g, 'eski ' || g from generate_series(1, 5) g;  -- ids by hand: the sequence stays behind
 create table ak_elle(id int primary key, ad text); insert into ak_elle values (7, 'yedi');
 create table ak_tek(id int generated always as identity primary key, kod text unique, ad text);
-create table ak_hedef(gid serial primary key, ad text, geom geometry(MultiPolygon, 5254));`);
+create table ak_hedef(gid serial primary key, ad text, geom geometry(MultiPolygon, 5254));
+create table ak_ust(id int primary key); insert into ak_ust values (1), (2);
+create table ak_cocuk(id serial primary key, ust_id int references ak_ust, ad text);
+create table ak_bos(id serial primary key, ad text not null, deger numeric check (deger < 8)); insert into ak_bos(ad, deger) values ('eski 1', 1), ('eski 2', 2);`);
 
 // 1) text file as Excel in Turkey saves it
 let e = await open([F.kisi]);
@@ -129,6 +136,15 @@ ok('GeoJSON: nokta, çoklu alan ve geometrisiz satır', !e && q(`select string_a
 e = await open([F.kml]);
 r = await press(`ia.name='ak_kml'`);
 ok('KML: ad, açıklama, ek veri ve delikli alan', !e && q(`select string_agg(ad || '/' || coalesce(aciklama, '') || '/' || coalesce(tur, '') || '/' || geometrytype(geom) || '/' || st_nrings(geom) || '/' || st_ndims(geom), ' ' order by id) from ak_kml`) === 'Kızılay/Meydan/meydan/POINT/0/2 Park///POLYGON/2/2', q(`select * from ak_kml`));
+e = await open([F.kmz]);
+r = await press(`ia.name='ak_kmz'`);
+ok('KMZ: içindeki KML okunur', !e && r.res?.inserted === 2 && q(`select string_agg(ad || '/' || geometrytype(geom), ' ' order by id) from ak_kmz`) === 'Kızılay/POINT Park/POLYGON', r);
+
+// 6b) a file dropped on the window
+r = await js(`iaDrop(ia);ia=newIa();show('aktar');await until(()=>INF&&$('#drop'));const d=new DataTransfer();d.items.add(new File(['kod;ad\\nB1;bırakıldı\\n'],'birak.csv'));$('#drop').dispatchEvent(new DragEvent('drop',{dataTransfer:d,bubbles:true,cancelable:true}));await until(()=>ia.src||ia.err);return ia.err||ia.src.name`);
+ok('Pencereye bırakılan dosya açılır', r === 'birak.csv', r);
+r = await press(`ia.name='ak_birak'`);
+ok('Bırakılan dosya aktarılır', r.res?.inserted === 1 && q(`select kod || ':' || ad from ak_birak`) === 'B1:bırakıldı', r);
 
 // 7) Excel: second sheet, shared strings, dates
 e = await open([F.xlsx]);
@@ -186,6 +202,22 @@ e = await open([F.zip]);
 r = await press(old('ak_hedef'));
 ok('Var olan geometri kolonu: kendi sistemine ve tipine çevrilir', r.res?.inserted === 3 && q(`select string_agg(distinct st_srid(geom) || ' ' || st_ndims(geom) || ' ' || geometrytype(geom), ',') || ' ' || round(sum(st_area(geom))) from ak_hedef`) === '5254 2 MULTIPOLYGON 14700', [r, q(`select st_asewkt(geom) from ak_hedef limit 1`)]);
 
+// 13b) a parent row that is not there: said before writing
+e = await open([F.cocuk]);
+r = await press(old('ak_cocuk'), false);
+ok('Üst kaydı olmayan satır kontrolde satır numarasıyla çıkar', r.chk?.errors.some(x => /ust_id değeri public\.ak_ust tablosunda yok/.test(x)) && r.chk.fks[0].rows.join() === '2', r.chk);
+r = await js(`try{await api('imp/run',iaPlan());return 'yazdı'}catch(e){return e.message}`);
+ok('Üst kaydı olmayan satır yazılmaz', /Hiçbir satır yazılmadı/.test(r) && q(`select count(*) from ak_cocuk`) === '0', r);
+
+// 13c) "Önce tabloyu boşalt": the dialog says so, and a failed import leaves the old rows where they were
+e = await open([F.bos]);
+r = await press(old('ak_bos') + `;iaSet('truncate',true)`);
+ok('Boşalt: onay penceresi kayıtların silineceğini söyler', /Tablodaki bütün kayıtlar önce silinecek/.test(r.dlg || ''), r.dlg);
+ok('Boşalt: aktarım hata verirse eski kayıtlar durur', !r.res && /Hiçbir satır yazılmadı/.test(r.msg) && q(`select string_agg(ad, ',' order by id) from ak_bos`) === 'eski 1,eski 2', [r.msg, q(`select * from ak_bos`)]);
+e = await open([F.bos2]);
+r = await press(old('ak_bos') + `;iaSet('truncate',true)`);
+ok('Boşalt: başarılı aktarımda yalnız yeni kayıtlar kalır', r.res?.inserted === 2 && q(`select string_agg(ad, ',' order by id) from ak_bos`) === 'yeni 1,yeni 2', r.res);
+
 // 14) names are data: quotes and SQL in them create nothing but an oddly named object, or are refused
 const evil = `x"; drop table customers; --`, id = (await api('imp/begin', { cols: 1 })).id;
 await api('imp/rows', { id, rows: [[null, 'a'], [null, 'b']] });
@@ -218,6 +250,19 @@ ok('Salt okur rol: yeni tablo oluşturamaz', !!r.error && q(`select count(*) fro
 
 console.log('demo', await connect('demo'));
 ok('İnceleme ekranları yeni tabloları görür', (await api('schema')).tables.some(x => x.name === 'ak_poly'));
+
+// 16) a database without PostGIS: text files as usual, shapes are left out and the screen says so
+console.log('big', await connect('demo', 'big'));
+A[A.length - 1] = 'big'; psql('drop table if exists ak_ek, ak_sekilsiz cascade');
+e = await open([F.ek]);
+r = await press(`ia.name='ak_ek'`);
+ok('PostGIS yoksa: CSV aktarılır', !e && r.res?.inserted === 2 && q(`select count(*) || ' ' || sum(deger) from ak_ek`) === '2 15.5', r);
+e = await open([F.zip]);
+st = await js(`return {gis:INF.gis,g:ia.g,text:$('#main').innerText}`);
+r = await press(`ia.name='ak_sekilsiz'`);
+ok('PostGIS yoksa: Shapefile özniteliklerle aktarılır, ekran şekillerin yazılmayacağını söyler', !e && st.gis === false && /PostGIS kurulu değil/.test(st.text) && r.res?.inserted === 3 && q(`select string_agg(column_name, ',' order by ordinal_position) from information_schema.columns where table_name = 'ak_sekilsiz'`) === 'gid,id,ad,alan,tarih', [st.gis, r]);
+psql('drop table if exists ak_ek, ak_sekilsiz cascade'); A[A.length - 1] = 'demo';
+console.log('demo', await connect('demo'));
 // the form login is what remembers a connection; the next test file checks it after the app is opened again
 r = await js(`await api('logout').catch(()=>{});tok=sessionStorage.tok='';login();const f=$('#login form');f.host.value='127.0.0.1';f.port.value='${PORT}';f.db.value='demo';f.user.value='demo';f.requestSubmit();await until(()=>!$('#app').hidden);await ww(700);return JSON.stringify(await (await fetch('/api/mem')).json())`);
 ok('Bağlantı ayarı bu bilgisayarda saklanır, parola saklanmaz', /"user":"demo"/.test(r) && !/password/i.test(r), r);
