@@ -67,13 +67,13 @@ pub struct Pick {
     pub sort: Option<Sort>,
     /// rows list only: rows whose columns hold one of these value sets (a metadata link followed for many rows at once)
     #[serde(default)]
-    among: Option<Among>,
+    pub among: Option<Among>,
     /// rows list only: the whole filtered list with whole cells, for the Excel file
     #[serde(default)]
     pub full: bool,
 }
 #[derive(Deserialize)]
-struct Among {
+pub struct Among {
     cols: Vec<String>,
     vals: Vec<Vec<String>>,
 }

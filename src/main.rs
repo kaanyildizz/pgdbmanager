@@ -286,6 +286,10 @@ async fn stats(State(app): State<App>, h: HeaderMap, Json(_): Json<Value>) -> R<
 /// Excel file of the rows list: most rows it takes, and most letters of a cell (the limit of an Excel cell).
 const EXPORT_ROWS: usize = 50_000;
 const EXPORT_CELL: usize = 32_767;
+/// ... and most text in all: the page holds the list, the sheet and the file at once.
+const EXPORT_BYTES: usize = 32 << 20;
+/// Said for a value set whose values do not fit the column; the page then asks value by value.
+const MISFIT: &str = "Değer kolon tipine uymuyor";
 async fn rows(State(app): State<App>, h: HeaderMap, Json(p): Json<Pick>) -> R<Json<Value>> {
     let mut cl = open(&who(&app, &h)?.1).await?;
     let key = cl.key.clone();
@@ -314,10 +318,27 @@ async fn rows(State(app): State<App>, h: HeaderMap, Json(p): Json<Pick>) -> R<Js
     // a page of short cells for the screen, or the whole list with whole cells for the Excel file
     let (max, cut, off) = if p.full { (EXPORT_ROWS, EXPORT_CELL, 0) } else { (100, 120, u64::from(p.page.min(100_000)) * 100) };
     let q = format!("SELECT {}, {} FROM {} c WHERE {cond} {ord} LIMIT {} OFFSET {off}", r.key_cells(), r.cells_cut(cut), r.name, max + 1);
-    let mut found = tx.query(&q, &impact::refs(&args)).await?;
-    let more = found.len() > max;
-    found.truncate(max);
-    let out: Vec<Value> = found.iter().map(|x| json!({"key": x.get::<_, Vec<String>>(0), "v": x.get::<_, Vec<Option<String>>>(1)})).collect();
+    // A value set that does not fit the column's type (text against a number) is the asker's to split: say so in fixed words.
+    let among = p.among.is_some();
+    let fit = move |e: tokio_postgres::Error| if among && e.code().is_some_and(|c| c.code().starts_with("22")) { E::from(MISFIT) } else { E::from(e) };
+    // Read in parts, so a list of long texts stops at EXPORT_BYTES and is never held whole.
+    let portal = tx.bind(&q, &impact::refs(&args)).await.map_err(fit)?;
+    let (mut out, mut bytes, mut more) = (Vec::<Value>::new(), 0, false);
+    'read: loop {
+        let part = tx.query_portal(&portal, 2000).await.map_err(fit)?;
+        if part.is_empty() {
+            break;
+        }
+        for x in &part {
+            if out.len() == max || bytes > EXPORT_BYTES {
+                more = true;
+                break 'read;
+            }
+            let v: Vec<Option<String>> = x.get(1);
+            bytes += v.iter().flatten().map(String::len).sum::<usize>();
+            out.push(json!({"key": x.get::<_, Vec<String>>(0), "v": v}));
+        }
+    }
     Ok(Json(json!({"cols": r.cols, "pk": r.pk, "rows": out, "more": more, "page": p.page})))
 }
 async fn impact_h(State(app): State<App>, h: HeaderMap, Json(p): Json<Pick>) -> R<Json<Value>> {

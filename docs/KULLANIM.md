@@ -37,7 +37,7 @@ Menüde "Veri aktarımı". Dosyayı pencereye bırak ya da "Dosya seç" de. Dosy
 
 Tapu tabloları (adı `tk_` ile başlayan) ve Netcad Dashboards tabloları (dashboard, charts, nd_… gibi; bu adlardan en az 5'ini barındıran şemadakiler) baştan gizlidir. Sol menüde veritabanı bilgisinin altındaki "Tablolara dahil et" grubundaki "Tapu" ve "Netcad Dashboards" kutularıyla her biri ayrı açılır; yanında kaç tablo olduğu yazar. Bağımlılık hesabı gizliyken de bu tabloları dikkate alır; sonuçta gizli tablolarda eşleşme varsa "Göster" ilgili grubu açar.
 
-Sağ üstteki "Çıktı al" yazdırır, PDF ya da Excel indirir (A4-A0). Excel'e ekranda görünen liste gider: katalog (aramaya uyan tablolar), indeksler (filtreye uyan satırlar), Pano'daki tablo istatistikleri, Bağımlılık sonucu (özet sayfası ve her tablo ayrı sayfa) ya da kayıt listesi. Kayıt listesinde yalnız ekrandaki sayfa değil, filtreye uyan bütün kayıtlar aynı sırayla ve hücreler kısaltılmadan yazılır (en çok 50.000 kayıt; fazlası varsa dosyadaki "Not" sayfası söyler).
+Sağ üstteki "Çıktı al" yazdırır, PDF ya da Excel indirir (A4-A0). Excel'e ekranda görünen liste gider: katalog (aramaya uyan tablolar), indeksler (filtreye uyan satırlar), Pano'daki tablo istatistikleri, Bağımlılık sonucu (özet sayfası ve her tablo ayrı sayfa) ya da kayıt listesi. Kayıt listesinde yalnız ekrandaki sayfa değil, filtreye uyan bütün kayıtlar aynı sırayla ve hücreler kısaltılmadan yazılır (en çok 50.000 kayıt ya da 32 MB metin; fazlası varsa dosyadaki "Not" sayfası söyler).
 
 ## Güvenlik
 

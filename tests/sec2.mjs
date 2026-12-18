@@ -14,7 +14,8 @@ const ok = (name, v, more = '') => { if (!v) bad++; console.log(v ? 'OK  ' : 'FA
 await c('Runtime.enable'); await c('Log.enable');
 console.log(t.url, await js(`try{tok=(await api('connect',{host:'127.0.0.1',port:55432,user:'okur',password:'',db:'demo',ssl:'prefer'})).token;await load();return $('#info').textContent}catch(e){return e.message}`));
 
-const S = await api('schema'), T = x => S.tables.find(y => y.name === x);
+const s0 = Date.now(), S = await api('schema'), T = x => S.tables.find(y => y.name === x);
+ok('tablo kilitliyken şema beklemeden okunur', Date.now() - s0 < 1500 && !!T('kilitli'), `${Date.now() - s0} ms`);
 for (const g of ['canli','perf','bakim','guv','gis','ayar']) for (const r of await api('reports',{group:g})) if (r.error) console.log('  rapor', r.title, '->', r.error);
 console.log('health', Object.keys(await api('health')).length, 'objs', (await api('objs')).length);
 const r = await api('impact',{table:T('customers').oid,keys:[['10']]}); console.log('okur impact', r.verdict ?? r.error);

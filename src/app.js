@@ -501,8 +501,10 @@ async function metadataHits(me){
     while(next<jobs.length&&im===me){
       const job=jobs[next++];
       try{take(job,await api('rows',{table:job.to,among:{cols:job.target,vals:job.vals}}))}
-      catch{
-        // a value that does not fit the other column's type (text against a number) fails the whole set: ask one by one, skip the misfits
+      catch(e){
+        // A value that does not fit the other column's type (text against a number) fails the whole set:
+        // ask one by one, skip the misfits. Any other failure (lock, no right to read) would only repeat.
+        if(e.message!=='Değer kolon tipine uymuyor')continue;
         for(const values of job.vals){if(im!==me)break;try{take(job,await api('rows',{table:job.to,among:{cols:job.target,vals:[values]}}))}catch{}}
       }
     }
@@ -670,7 +672,7 @@ async function sheets(){
     if(!r){if(!im.rows?.rows?.length)throw Error('Önce bir tablo seç');
       // not the page on the screen: every row the filter leaves, in the same order, with whole cells
       const g=await api('rows',{table:im.t,conds:im.conds.map(c=>({...c})),sort:im.sort,full:true}),out=[[tn(im.t),[g.cols,...g.rows.map(x=>x.v)]]];
-      if(g.more)out.push(['Not',[[`Tabloda daha çok kayıt var: ilk ${nf(g.rows.length)} kayıt yazıldı. Tamamı için filtreyle daralt.`]]]);
+      if(g.more)out.push(['Not',[[`Liste dosyaya sığmadı: ilk ${nf(g.rows.length)} kayıt yazıldı (en çok 50.000 kayıt ya da 32 MB metin). Tamamı için filtreyle daralt.`]]]);
       return out}
     const sum=[['Bölüm','Tablo','Durum','Kayıt sayısı','Dosyadaki örnek','Not'],['Seçim',tn(r.root),{blocked:'Silinemez',unknown:'Tam hesaplanamadı'}[r.verdict]||'Silinebilir',r.selected,'',cut(im.label,300)]],out=[['Özet',sum]];
     const add=(part,e,state,count,note)=>{sum.push([part,tn(e.to),state,count,e.rows?.length||0,note]);if(e.rows?.length)out.push([tn(e.to),[e.cols,...e.rows]])};
