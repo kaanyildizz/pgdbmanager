@@ -69,7 +69,9 @@ try {
     Start-Sleep 2
     $app = Start-App; Invoke-Node sec2.mjs; Stop-App $app; $app = $null
     Stop-Process $lock -Force -ErrorAction SilentlyContinue
-    # 2) injection, XSS, gerçek silme ve geri alma
+    # 2) veri aktarımı: her dosya türü ekrandan, sonuç psql ile okunur
+    $app = Start-App; Invoke-Node imp.mjs; Stop-App $app; $app = $null
+    # 3) injection, XSS, gerçek silme ve geri alma
     $app = Start-App; Invoke-Node sec.mjs; Stop-App $app; $app = $null
 } finally {
     if ($app) { Stop-App $app }

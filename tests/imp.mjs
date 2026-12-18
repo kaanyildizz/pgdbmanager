@@ -1,0 +1,225 @@
+// Veri aktarımı: every file kind through the real screen (file input, "Kontrol et", "Aktar"), then the table is read back with psql.
+// Runs only against the temporary cluster of run.ps1. PGPORT_TEST lets a scratch cluster stand in while developing.
+import fs from 'fs'; import zlib from 'zlib'; import path from 'path'; import { spawnSync } from 'child_process'; import { fileURLToPath } from 'node:url';
+const PORT = process.env.PGPORT_TEST || '55432', FX = fileURLToPath(new URL('./fx/', import.meta.url));
+const A = ['-h', '127.0.0.1', '-p', PORT, '-U', 'demo', '-d', 'demo'];
+const psql = sql => { fs.writeFileSync('x.sql', sql); const r = spawnSync(`${process.env.PGBIN || 'C:/Program Files/PostgreSQL/17/bin'}/psql`, [...A, '-qAt', '-F', '|', '-v', 'ON_ERROR_STOP=1', '-f', 'x.sql'], { encoding: 'utf8', env: { ...process.env, PGCLIENTENCODING: 'UTF8' } }); return { ok: r.status === 0, out: r.stdout.replace(/\r\n/g, '\n').trim(), err: r.stderr }; };
+const q = sql => { const r = psql(sql); return r.ok ? r.out : 'HATA ' + r.err; };
+const t = (await (await fetch('http://127.0.0.1:9333/json')).json()).find(x => x.type === 'page' && x.url.startsWith('http://app.localhost'));
+const s = new WebSocket(t.webSocketDebuggerUrl); await new Promise(r => s.onopen = r);
+let n = 0, bad = 0; const p = {}, errs = [];
+s.onmessage = m => { const d = JSON.parse(m.data); if (d.id) p[d.id](d.result ?? d.error); else if (d.method === 'Runtime.exceptionThrown') errs.push(d.params.exceptionDetails.exception?.description); };
+const c = (method, params = {}) => new Promise(r => { p[++n] = r; s.send(JSON.stringify({ id: n, method, params })); });
+const js = async e => { const r = await c('Runtime.evaluate', { expression: `(async()=>{const ww=ms=>new Promise(r=>setTimeout(r,ms));const until=async(f,ms=30000)=>{const t=Date.now();while(!(await f())){if(Date.now()-t>ms)throw Error('zaman aşımı: '+f);await ww(40)}};${e}})()`, awaitPromise: true, returnByValue: true }); return r.exceptionDetails ? 'EXC ' + r.exceptionDetails.exception.description : r.result.value; };
+const api = async (a, b = {}) => JSON.parse(await js(`try{return JSON.stringify(await api(${JSON.stringify(a)},${JSON.stringify(b)}))}catch(e){return JSON.stringify({error:e.message})}`));
+const ok = (name, v, more = '') => { if (!v) bad++; console.log(v ? 'OK  ' : 'FAIL', name, v ? '' : typeof more === 'string' ? more : JSON.stringify(more)); };
+const connect = user => js(`try{tok=(await api('connect',{host:'127.0.0.1',port:${PORT},user:'${user}',password:'',db:'demo',ssl:'prefer'})).token;await load();return 'ok'}catch(e){return e.message}`);
+await c('Runtime.enable');
+
+/* ---- files, written here: only the shapefile parts are kept in tests/fx ---- */
+const TR = { ç: 0xe7, ğ: 0xf0, ı: 0xfd, ö: 0xf6, ş: 0xfe, ü: 0xfc, Ç: 0xc7, Ğ: 0xd0, İ: 0xdd, Ö: 0xd6, Ş: 0xde, Ü: 0xdc };
+const cp1254 = str => Buffer.from([...str].map(ch => TR[ch] ?? ch.charCodeAt(0)));
+function zip(files, deflate = true) {
+  const parts = [], dir = []; let off = 0;
+  for (const [name, data] of files) {
+    const nm = Buffer.from(name), body = deflate ? zlib.deflateRawSync(data) : data, h = Buffer.alloc(26);
+    h.writeUInt16LE(20, 0); h.writeUInt16LE(0x800, 2); h.writeUInt16LE(deflate ? 8 : 0, 4); h.writeUInt32LE(zlib.crc32(data), 10); h.writeUInt32LE(body.length, 14); h.writeUInt32LE(data.length, 18); h.writeUInt16LE(nm.length, 22);
+    const l = Buffer.alloc(4); l.writeUInt32LE(0x04034b50); const d = Buffer.alloc(6); d.writeUInt32LE(0x02014b50); d.writeUInt16LE(20, 4);
+    const tail = Buffer.alloc(14); tail.writeUInt32LE(off, 10);
+    parts.push(l, h, nm, body); dir.push(d, h, tail, nm); off += 30 + nm.length + body.length;
+  }
+  const size = dir.reduce((a, b) => a + b.length, 0), e = Buffer.alloc(22); e.writeUInt32LE(0x06054b50); e.writeUInt16LE(files.length, 8); e.writeUInt16LE(files.length, 10); e.writeUInt32LE(size, 12); e.writeUInt32LE(off, 16);
+  return Buffer.concat([...parts, ...dir, e]);
+}
+const put = (name, data) => { fs.writeFileSync(name, data); return path.resolve(name); };
+const shp = k => path.join(FX, 'poly.' + k);
+const F = {
+  kisi: put('kisiler.csv', cp1254('No;Adı Soyadı;Doğum Tarihi;Maaş;Boylam;Enlem;Telefon\r\n1;Çağrı Şahin;05.03.1990;12.345,50;32,85;39,92;05321234567\r\n2;"Işıl; Öztürk";31.12.1985;9.000,00;27,14;38,42;05329876543\r\n3;Ümit "Uzun" Ğ;;;;;\r\n')),
+  yx: put('yxtm.csv', 'id,ad,y,x\n1,A,512345.67,4412345.89\n2,B,512400.00,4412400.00\n'),
+  ek: put('ek.csv', 'ad;deger\nBursa;7\nKonya;8,5\n'),
+  ek2: put('ek2.csv', 'id;ad;deger\n100;Yüz;1\n101;Yüz bir;2\n'),
+  ek3: put('ek3.csv', 'id;ad;deger\n100;Yüz yeni;10\n102;Yüz iki;3\n'),
+  bozuk: put('bozuk.csv', 'ad;deger\nİyi;1\nKötü;elma\n'),
+  cift: put('cift.csv', 'kod;ad\nA;bir\nB;iki\nA;yine\n'),
+  gj: put('pt.geojson', '{"type":"FeatureCollection","features":[{"type":"Feature","properties":{"no":1,"ad":"Ankara","etiket":{"a":1}},"geometry":{"type":"Point","coordinates":[32.85,39.92,870]}},{"type":"Feature","properties":{"no":2,"ad":"İzmir"},"geometry":{"type":"MultiPolygon","coordinates":[[[[27,38],[27,38.1],[27.1,38.1],[27.1,38],[27,38]]]]}},{"type":"Feature","properties":{"no":3,"ad":"yok"},"geometry":null}]}'),
+  kml: put('yer.kml', '<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><Placemark><name>Kızılay</name><description>Meydan</description><ExtendedData><Data name="tur"><value>meydan</value></Data></ExtendedData><Point><coordinates>32.8541,39.9208,0</coordinates></Point></Placemark><Placemark><name>Park</name><Polygon><outerBoundaryIs><LinearRing><coordinates>32.85,39.92,0 32.86,39.92,0 32.86,39.93,0 32.85,39.93,0 32.85,39.92,0</coordinates></LinearRing></outerBoundaryIs><innerBoundaryIs><LinearRing><coordinates>32.853,39.923,0 32.857,39.923,0 32.857,39.927,0 32.853,39.927,0 32.853,39.923,0</coordinates></LinearRing></innerBoundaryIs></Polygon></Placemark></Document></kml>'),
+  zip: put('poly.zip', zip(['shp', 'dbf', 'prj', 'cpg', 'shx'].map(k => ['veri/poly.' + k, fs.readFileSync(shp(k))]))),
+  // a workbook as Excel writes it: shared strings, a date kept as a day number with a date style
+  xlsx: put('liste.xlsx', zip([
+    ['[Content_Types].xml', '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/></Types>'],
+    ['_rels/.rels', '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'],
+    ['xl/workbook.xml', '<?xml version="1.0"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Boş" sheetId="1" r:id="rId1"/><sheet name="Liste" sheetId="2" r:id="rId2"/></sheets></workbook>'],
+    ['xl/_rels/workbook.xml.rels', '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="x/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="x/worksheet" Target="/xl/worksheets/sheet2.xml"/></Relationships>'],
+    ['xl/styles.xml', '<?xml version="1.0"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><cellXfs count="2"><xf numFmtId="0"/><xf numFmtId="14"/></cellXfs></styleSheet>'],
+    ['xl/sharedStrings.xml', '<?xml version="1.0"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><si><t>Ürün</t></si><si><t>Adet</t></si><si><t>Tarih</t></si><si><r><t>Çay </t></r><r><t>bardağı</t></r></si><si><t>Şeker</t></si></sst>'],
+    ['xl/worksheets/sheet1.xml', '<?xml version="1.0"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>tek</t></is></c></row></sheetData></worksheet>'],
+    ['xl/worksheets/sheet2.xml', '<?xml version="1.0"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c><c r="C1" t="s"><v>2</v></c></row><row r="2"><c r="A2" t="s"><v>3</v></c><c r="B2"><v>12</v></c><c r="C2" s="1"><v>45356</v></c></row><row r="3"><c r="A3" t="s"><v>4</v></c><c r="C3" s="1"><v>45357.5</v></c></row></sheetData></worksheet>'],
+  ].map(([k, v]) => [k, Buffer.from(v)]))),
+};
+for (const k of ['shp', 'dbf', 'cpg', 'shx']) fs.copyFileSync(shp(k), 'yok.' + k);// the same shapes with no .prj beside them
+
+/* ---- the screen ---- */
+async function open(files) {
+  await js(`iaDrop(ia);ia=newIa();show('aktar');await until(()=>INF&&$('#ia-file'))`);
+  const dom = await c('DOM.getDocument'), input = await c('DOM.querySelector', { nodeId: dom.root.nodeId, selector: '#ia-file' });
+  await c('DOM.setFileInputFiles', { nodeId: input.nodeId, files });
+  return js(`await until(()=>ia.src||ia.err);if(ia.err)return ia.err;await until(()=>!ia.g||!ia.g.kind||ia.g.sure||ia.g.note||ia.g.cand);return ''`);
+}
+// set: script run first (choices on the screen). go: also press "Aktar" and say yes.
+const press = (set = '', go = true) => js(`${set};aktarDraw();const o={ready:iaReady()};if(o.ready)return o;$('#msg').hidden=true;$('#ia-check').click();await until(()=>ia.work);await until(()=>!ia.work);o.chk=ia.chk;o.msg=$('#msg').hidden?'':$('#msg').textContent;
+  if(!${go}||!ia.chk||ia.chk.errors.length)return o;if($('#ia-run').disabled)return{...o,msg:'Aktar kapalı'};$('#msg').hidden=true;$('#ia-run').click();await until(()=>$('dialog.dlg'));o.dlg=$('dialog.dlg').innerText.replace(/\\s+/g,' ');$('dialog.dlg .go').click();
+  await until(()=>ia.res||(!ia.work&&!$('dialog.dlg')&&!$('#msg').hidden));o.res=ia.res;o.msg=$('#msg').hidden?'':$('#msg').textContent;o.done=$('.ia-done')?.innerText||'';return o`);
+const old = name => `iaAct('mode:old');iaSet('table',${JSON.stringify(name)});await until(()=>ia.tgt||ia.terr)`;
+
+console.log(t.url, await connect('demo'));
+psql(`drop table if exists ak_kisi, ak_poly, ak_poly3, ak_yok, ak_yx, ak_gj, ak_kml, ak_xl, ak_seri, ak_elle, ak_tek, ak_ham, ak_hedef, ak_okur cascade;
+create table ak_seri(id serial primary key, ad text not null, deger numeric(10,2));
+insert into ak_seri(id, ad) select g, 'eski ' || g from generate_series(1, 5) g;  -- ids by hand: the sequence stays behind
+create table ak_elle(id int primary key, ad text); insert into ak_elle values (7, 'yedi');
+create table ak_tek(id int generated always as identity primary key, kod text unique, ad text);
+create table ak_hedef(gid serial primary key, ad text, geom geometry(MultiPolygon, 5254));`);
+
+// 1) text file as Excel in Turkey saves it
+let e = await open([F.kisi]);
+let st = await js(`return {enc:ia.opts.enc,delim:ia.opts.delim,fmt:ia.fmt,g:[ia.g.kind,ia.g.x,ia.g.y,ia.g.srid],cols:ia.cols.map(c=>c.name+':'+c.ty+(c.on?'':'-'))}`);
+ok('CSV: Türkçe karakter kodu, ayırıcı, ondalık virgül ve tarih sırası kendiliğinden bulunur', !e && st.enc === 'windows-1254' && st.delim === ';' && st.fmt.decimal === ',' && st.fmt.dates === 'DMY', st);
+ok('CSV: tipler tahmin edilir, baştaki sıfır korunur (telefon metin kalır)', st.cols.join() === 'no:integer,adi_soyadi:text,dogum_tarihi:date,maas:numeric,boylam:numeric-,enlem:numeric-,telefon:text', st.cols);
+ok('CSV: Boylam / Enlem kolonları geometri olarak önerilir, derece ise 4326', st.g.join() === 'xy,5,6,4326', st.g);
+let r = await press(`ia.name='ak_kisi'`);
+ok('CSV: onay penceresi veritabanını, tabloyu ve satır sayısını söyler', /demo veritabanında "public"\."ak_kisi" .* 3 satır/.test(r.dlg || ''), r);
+ok('CSV: yeni tabloya 3 satır', r.res?.inserted === 3 && r.res.created, r);
+ok('CSV: değerler doğru yazıldı', q(`select no, adi_soyadi, dogum_tarihi, maas, telefon, st_astext(geom), st_srid(geom) from ak_kisi order by id`) === '1|Çağrı Şahin|1990-03-05|12345.50|05321234567|POINT(32.85 39.92)|4326\n2|Işıl; Öztürk|1985-12-31|9000.00|05329876543|POINT(27.14 38.42)|4326\n3|Ümit "Uzun" Ğ|||||', q(`select * from ak_kisi`));
+ok('CSV: anahtar kolonu ve mekânsal indeks eklendi', q(`select count(*) from pg_indexes where tablename = 'ak_kisi'`) === '2' && q(`insert into ak_kisi(no) values (9) returning id`) === '4');
+
+// 2) shapefile in a zip: projected, with Z, one ring with a hole, one shape of two parts
+e = await open([F.zip]);
+st = await js(`return {srid:ia.g.srid,name:ia.g.name,why:ia.g.why,land:ia.g.land,z:ia.src.geom.z,kinds:ia.src.geom.kinds,enc:ia.opts.enc,idcol:ia.idcol,sample:ia.src.sample.map(r=>r[2])}`);
+ok('SHP: .prj dosyasından koordinat sistemi tanınır', !e && st.srid === 5254 && /TM30/.test(st.name) && st.land?.[0] > 29 && st.land[0] < 31, st);
+ok('SHP: .cpg ile Türkçe öznitelikler doğru okunur', st.sample.join() === 'Çiğdem Şükrü İğne,İki parça,Düz' && st.z === true, st);
+r = await press(`ia.name='ak_poly'`);
+ok('SHP: kontrol raporu MultiPolygon, 4326 ve Türkiye içinde bir alan gösterir', r.chk?.geom?.type === 'MultiPolygon' && r.chk.geom.to === 4326 && r.chk.geom.box[0] > 29.9 && r.chk.geom.box[3] < 39.8 && !r.chk.warns.length, r.chk);
+ok('SHP: Z atılır, 4326 olarak yazılır', q(`select string_agg(distinct st_srid(geom) || ' ' || st_ndims(geom) || ' ' || geometrytype(geom), ',') from ak_poly`) === '4326 2 MULTIPOLYGON', q(`select st_asewkt(geom) from ak_poly limit 1`));
+ok('SHP: delikli alan ve iki parçalı şekil bozulmaz', q(`select string_agg(st_numgeometries(geom) || '/' || st_nrings(geom) || '/' || round(st_area(geom::geography)) || '/' || st_isvalid(geom), ' ' order by id) from ak_poly`) === '1/2/9600/true 2/2/5000/true 1/1/100/true', q(`select st_numgeometries(geom), st_nrings(geom), st_area(geom::geography) from ak_poly`));
+ok('SHP: öznitelikler ve tipler', q(`select id, ad, alan, tarih from ak_poly order by id`) === '1|Çiğdem Şükrü İğne|123.45|2024-03-05\n2|İki parça|9.50|2023-12-31\n3|Düz||', q(`select * from ak_poly`));
+
+// 3) the same shapes as loose files, kept in their own system with Z
+e = await open(['shp', 'dbf', 'prj', 'cpg'].map(shp));
+r = await press(`ia.name='ak_poly3';iaSet('g.dims','');iaSet('g.to','src')`);
+ok('SHP: istenirse kendi sisteminde ve Z ile kalır', !e && r.res?.inserted === 3 && q(`select string_agg(distinct st_srid(geom) || ' ' || st_ndims(geom), ',') || ' ' || min(st_zmin(geom)) || ' ' || max(st_zmax(geom)) || ' ' || round(sum(st_area(geom))) from ak_poly3`) === '5254 3 0 950 14700', r);
+
+// 4) no .prj: nothing is written until the system is chosen; the list says where each would put the data
+e = await open(['shp', 'dbf', 'cpg', 'shx'].map(k => path.resolve('yok.' + k)));
+st = await js(`return {sure:ia.g.sure,ready:iaReady(),cand:(ia.g.cand||[]).filter(c=>inTR(c.land)).map(c=>c.srid),out:(ia.g.cand||[]).filter(c=>!inTR(c.land)).map(c=>c.srid),notes:ia.src.notes}`);
+ok('SHP .prj yoksa: sistem seçilmeden kontrol başlamaz', !e && st.sure === false && /koordinat sistemini seç/.test(st.ready) && st.notes.some(x => /\.prj yok/.test(x)), st);
+ok('SHP .prj yoksa: adaylar ilk noktanın düştüğü yerle listelenir', st.cand.includes(5254) && st.cand.includes(32636) && st.out.includes(3857), st);
+r = await press(`ia.name='ak_yok';$('input[name=ia-srid][value="5254"]').click();await until(()=>ia.g.sure)`);
+ok('SHP .prj yoksa: seçilen sistemle doğru yere yazılır', r.res?.inserted === 3 && q(`select round(st_x(st_centroid(geom))::numeric, 3) || ' ' || round(st_y(st_centroid(geom))::numeric, 3) from ak_yok where id = 1`) === q(`select round(st_x(st_centroid(geom))::numeric, 3) || ' ' || round(st_y(st_centroid(geom))::numeric, 3) from ak_poly where id = 1`), r);
+
+// 5) X and Y in metres with the national habit (X is north)
+e = await open([F.yx]);
+st = await js(`return [ia.g.kind,ia.cols[ia.g.x-1].file,ia.cols[ia.g.y-1].file,ia.g.sure]`);
+ok('CSV X/Y: büyük olan değer kuzey sayılır, sistem sorulur', !e && st.join() === 'xy,y,x,false', st);
+r = await press(`ia.name='ak_yx';iaSet('g.pick','5254')`);
+ok('CSV X/Y: 5254 → 4326', q(`select string_agg(st_astext(geom, 5), ' ' order by id) from ak_yx`) === 'POINT(30.14425 39.84515) POINT(30.14488 39.84564)', r);
+
+// 6) GeoJSON and KML
+e = await open([F.gj]);
+r = await press(`ia.name='ak_gj'`);
+ok('GeoJSON: nokta, çoklu alan ve geometrisiz satır', !e && q(`select string_agg(coalesce(st_asewkt(geom, 3), 'yok'), ' ' order by no) || ' ' || max(etiket) from ak_gj`) === 'SRID=4326;POINT(32.85 39.92) SRID=4326;MULTIPOLYGON(((27 38,27 38.1,27.1 38.1,27.1 38,27 38))) yok {"a":1}', q(`select no, st_asewkt(geom), etiket from ak_gj`));
+e = await open([F.kml]);
+r = await press(`ia.name='ak_kml'`);
+ok('KML: ad, açıklama, ek veri ve delikli alan', !e && q(`select string_agg(ad || '/' || coalesce(aciklama, '') || '/' || coalesce(tur, '') || '/' || geometrytype(geom) || '/' || st_nrings(geom) || '/' || st_ndims(geom), ' ' order by id) from ak_kml`) === 'Kızılay/Meydan/meydan/POINT/0/2 Park///POLYGON/2/2', q(`select * from ak_kml`));
+
+// 7) Excel: second sheet, shared strings, dates
+e = await open([F.xlsx]);
+st = await js(`return {sheets:ia.opts.sheets,sheet:ia.opts.sheet}`);
+r = await js(`iaSet('opt.sheet','Liste');await until(()=>ia.src&&ia.opts.sheet==='Liste'&&!ia.work);return ia.cols.map(c=>c.name+':'+c.ty)`);
+ok('Excel: sayfa seçilir, başlıklar ve tipler okunur', !e && st.sheets.join() === 'Boş,Liste' && r.join() === 'urun:text,adet:integer,tarih:timestamp', [st, r]);
+r = await press(`ia.name='ak_xl'`);
+ok('Excel: tarih gün sayısından çevrilir, parçalı metin birleşir', q(`select string_agg(urun || '/' || coalesce(adet::text, '') || '/' || tarih, ' ' order by id) from ak_xl`) === 'Çay bardağı/12/2024-03-05 00:00:00 Şeker//2024-03-06 12:00:00', q(`select * from ak_xl`));
+
+// 8) existing table whose sequence fell behind its rows
+e = await open([F.ek]);
+r = await press(old('ak_seri') + `;iaSet('fix_seq',false)`, false);
+st = await js(`return ia.cols.map(c=>c.file+'>'+c.to)`);
+ok('Var olan tablo: kolonlar adına göre eşlenir, sıradan gelen anahtar eşlenmez', st.join() === 'ad>ad,deger>deger', st);
+ok('Geride kalan sıra: düzeltme kapalıysa aktarım durdurulur', r.chk?.errors.some(x => /sırası geride/.test(x)) && r.chk.key.seqs[0].behind === true, r.chk);
+r = await press(`iaSet('fix_seq',true)`);
+ok('Geride kalan sıra: düzeltilir ve satırlar sıradaki numaraları alır', r.res?.inserted === 2 && r.res.seqs[0]?.to === 5 && q(`select string_agg(id || ':' || ad || ':' || deger, ' ' order by id) from ak_seri where id > 5`) === '6:Bursa:7.00 7:Konya:8.50', [r.res, q(`select * from ak_seri`)]);
+ok('Aktarımdan sonra elle ekleme çakışmaz', q(`insert into ak_seri(ad) values ('sonra') returning id`) === '8');
+
+// 9) key values from the file: the sequence follows them
+e = await open([F.ek2]);
+r = await press(old('ak_seri') + `;iaSet('col.0.to','id')`);
+ok('Anahtar dosyadan gelirse sıra en büyük değere çekilir', r.res?.inserted === 2 && r.res.seqs.some(x => x.to === 101) && q(`insert into ak_seri(ad) values ('yüz iki olmalı') returning id`) === '102', r);
+e = await open([F.ek3]);
+r = await press(old('ak_seri') + `;iaSet('col.0.to','id')`, false);
+ok('Aynı anahtar: varsayılan davranış durmak', r.chk?.errors.some(x => /anahtarı tabloda zaten var/.test(x)), r.chk);
+r = await press(`iaSet('conflict','skip')`);
+ok('Aynı anahtar: atla', r.res?.inserted === 0 && r.res.skipped === 2 && q(`select ad from ak_seri where id = 100`) === 'Yüz', r.res);
+e = await open([F.ek3]);
+r = await press(old('ak_seri') + `;iaSet('col.0.to','id');iaSet('conflict','update')`);
+ok('Aynı anahtar: güncelle', /güncellenecek/.test(r.dlg || '') && r.res?.updated === 2 && q(`select string_agg(ad || ':' || deger, ' ' order by id) from ak_seri where id in (100, 102)`) === 'Yüz yeni:10.00 Yüz iki:3.00', r.res);
+
+// 10) a key with no sequence and no default
+e = await open([F.ek]);
+r = await press(old('ak_elle'), false);
+ok('Sırasız anahtar: değer yoksa aktarım durur', r.chk?.errors.some(x => /Zorunlu kolonlar/.test(x) && /id/.test(x)), r.chk);
+r = await press(`iaSet('fill_key',true)`);
+ok('Sırasız anahtar: istenirse en büyük değerden devam eder', r.res?.inserted === 2 && q(`select string_agg(id || ':' || ad, ' ' order by id) from ak_elle`) === '7:yedi 8:Bursa 9:Konya', q(`select * from ak_elle`));
+
+// 11) a cell that does not fit: found before anything is written
+e = await open([F.bozuk]);
+r = await press(old('ak_seri'), false);
+ok('Uymayan hücre: satır numarası ve değerle raporlanır, Aktar kapalı kalır', r.chk?.errors.some(x => /"deger" kolonunda 1 hücre/.test(x)) && r.chk.cols.find(x => x.name === 'deger').sample[0].join() === '2,elma' && await js(`return $('#ia-run').disabled`), r.chk);
+let rowsBefore = q(`select count(*) from ak_seri`);
+r = await js(`try{await api('imp/run',iaPlan());return 'yazdı'}catch(e){return e.message}`);
+ok('Uymayan hücre: sunucu da yazmayı reddeder, tablo değişmez', r !== 'yazdı' && q(`select count(*) from ak_seri`) === rowsBefore, r);
+
+// 12) all or nothing: the third row breaks a unique rule the check can not see
+e = await open([F.cift]);
+r = await press(old('ak_tek'));
+ok('Hata olursa hiçbir satır yazılmaz ve neden söylenir', !r.res && /zaten var/.test(r.msg) && q(`select count(*) from ak_tek`) === '0', r);
+
+// 13) existing geometry column decides: system, dimension, multi
+e = await open([F.zip]);
+r = await press(old('ak_hedef'));
+ok('Var olan geometri kolonu: kendi sistemine ve tipine çevrilir', r.res?.inserted === 3 && q(`select string_agg(distinct st_srid(geom) || ' ' || st_ndims(geom) || ' ' || geometrytype(geom), ',') || ' ' || round(sum(st_area(geom))) from ak_hedef`) === '5254 2 MULTIPOLYGON 14700', [r, q(`select st_asewkt(geom) from ak_hedef limit 1`)]);
+
+// 14) names are data: quotes and SQL in them create nothing but an oddly named object, or are refused
+const evil = `x"; drop table customers; --`, id = (await api('imp/begin', { cols: 1 })).id;
+await api('imp/rows', { id, rows: [[null, 'a'], [null, 'b']] });
+const base = { id, schema: 'public', name: 'ak_ham', idcol: 'id', decimal: '.', dates: 'YMD', trim: true, empty_null: true, cols: [{ src: 1, name: 'ad', ty: 'text' }] };
+const tries = [{ name: evil }, { schema: evil }, { idcol: evil }, { cols: [{ src: 1, name: evil, ty: 'text' }] }, { cols: [{ src: 1, name: 'ad', ty: 'text); drop table customers; --' }] }, { cols: [{ src: 99, name: 'ad', ty: 'text' }] },
+  { geom: { kind: 'wkt', wkt: 1, col: evil, from: 4326, to: 4326 } }, { geom: { kind: 'wkt', wkt: 1, col: 'g', from: 0, prj: `'); drop table customers; --`, to: 4326 } }, { decimal: `'; drop table customers; --` }, { dates: `MDY'; drop table customers; --` }, { conflict: `skip; drop table customers` }];
+const seen = [];
+for (const x of tries) for (const step of ['imp/check', 'imp/run']) { const a = await api(step, { ...base, ...x }); seen.push(a.error ? 'red' : step === 'imp/run' ? 'yazdı' : a.errors.length ? 'hata' : 'tamam'); if (step === 'imp/run' && !a.error) { psql(`drop table if exists "${evil.replace(/"/g, '""')}", ak_ham cascade`); const b = await api('imp/begin', { cols: 1 }); base.id = b.id; await api('imp/rows', { id: b.id, rows: [[null, 'a']] }); } }
+ok('Adlar ve seçenekler veri olarak kalır: customers tablosu yerinde', q(`select count(*) from customers`) !== '' && !/HATA/.test(q(`select count(*) from customers`)) && q(`select count(*) from pg_tables where tablename = 'customers'`) === '1', seen);
+const ty = await api('imp/check', { ...base, cols: [{ src: 1, name: 'ad', ty: 'text[]' }] });
+ok('Tip adı yalnız listeden olabilir', !!ty.error || ty.errors?.length > 0, ty);
+const srs = await api('imp/srs', { q: `'; drop table customers; --`, pts: [[1, 2]] });
+ok('Koordinat sistemi araması metni parametre olarak geçirir', Array.isArray(srs.list) && srs.list.length === 0 && q(`select count(*) from pg_tables where tablename = 'customers'`) === '1', srs);
+ok('Başkasının aktarım oturumuna satır eklenemez', /oturumu kapanmış/.test((await api('imp/rows', { id: 'ffffffffffffffffffffffffffffffff', rows: [[null, 'a']] })).error || ''));
+await api('imp/cancel', { id: base.id });
+
+// 15) a role that may only read: nothing is created, nothing is written, and it is told so
+console.log('okur', await connect('okur'));
+const info = await api('imp/info', {});
+ok('Salt okur rol: tablo oluşturabileceği şema yok', info.schemas?.every(x => !x.create), info);
+e = await open([F.ek]);
+st = await js(`return ia.mode`);
+r = await press(old('ak_seri'), false);
+ok('Salt okur rol: ekran var olan tabloya geçer ve yetkinin olmadığını söyler', st === 'old' && r.chk?.errors.some(x => /ekleme yetkin yok/.test(x)), [st, r]);
+const before = q(`select count(*) from ak_seri`);
+r = await js(`try{await api('imp/run',iaPlan());return 'yazdı'}catch(e){return e.message}`);
+ok('Salt okur rol: yazma reddedilir, tablo değişmez', r !== 'yazdı' && q(`select count(*) from ak_seri`) === before, r);
+r = await api('imp/run', { ...base, id: (await js(`return ia.job`)), name: 'ak_okur' });
+ok('Salt okur rol: yeni tablo oluşturamaz', !!r.error && q(`select count(*) from pg_tables where tablename = 'ak_okur'`) === '0', r);
+
+console.log('demo', await connect('demo'));
+ok('İnceleme ekranları yeni tabloları görür', (await api('schema')).tables.some(x => x.name === 'ak_poly'));
+// the form login is what remembers a connection; the next test file checks it after the app is opened again
+r = await js(`await api('logout').catch(()=>{});tok=sessionStorage.tok='';login();const f=$('#login form');f.host.value='127.0.0.1';f.port.value='${PORT}';f.db.value='demo';f.user.value='demo';f.requestSubmit();await until(()=>!$('#app').hidden);await ww(700);return JSON.stringify(await (await fetch('/api/mem')).json())`);
+ok('Bağlantı ayarı bu bilgisayarda saklanır, parola saklanmaz', /"user":"demo"/.test(r) && !/password/i.test(r), r);
+if (errs.length) { bad++; console.log('SAYFA HATASI', [...new Set(errs)]); }
+console.log(bad ? `\n${bad} HATA` : '\nHEPSİ GEÇTİ'); process.exit(bad ? 1 : 0);

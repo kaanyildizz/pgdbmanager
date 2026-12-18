@@ -7,7 +7,8 @@ SELECT k.conname::text, k.conrelid, k.confrelid, k.confdeltype::text,
 FROM pg_constraint k
 -- columns that SET NULL / SET DEFAULT touches (PG15+ may list only some)
 CROSS JOIN LATERAL (
-  SELECT array_agg(a.attname::text) AS cols, bool_or(a.attnotnull) AS nn FROM pg_attribute a
+  -- SET NULL fails on a NOT NULL column; SET DEFAULT fails on one that has no default to fall back to
+  SELECT array_agg(a.attname::text) AS cols, bool_or(a.attnotnull AND (k.confdeltype = 'n' OR NOT a.atthasdef)) AS nn FROM pg_attribute a
   WHERE a.attrelid = k.conrelid AND a.attnum = ANY (k.conkey)
     AND (coalesce(jsonb_typeof(to_jsonb(k)->'confdelsetcols'), 'null') <> 'array' OR to_jsonb(k)->'confdelsetcols' @> to_jsonb(a.attnum))) s
 WHERE k.contype = 'f' AND coalesce(to_jsonb(k)->>'conparentid', '0') = '0'

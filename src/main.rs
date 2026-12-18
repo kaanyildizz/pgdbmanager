@@ -2,6 +2,7 @@
 #![windows_subsystem = "windows"]
 //! No network port is opened. The window talks to this code inside the process.
 //! No SQL text ever comes from the page: only table ids, column names (checked) and bound values.
+mod imp;
 mod impact;
 mod tools;
 mod window;
@@ -84,7 +85,10 @@ type Idle = Vec<(Instant, Client)>;
 /// Open connections kept per login and database, at most a few and for a few minutes:
 /// a click does not pay for a new login (TCP, TLS, password check) each time.
 static POOL: LazyLock<Mutex<HashMap<String, Idle>>> = LazyLock::new(Default::default);
-const POOL_MAX: usize = 4;
+const POOL_MAX: usize = 8;
+/// Queries running at once. A click that was overtaken still runs to its end on the server, so
+/// without a limit a row of quick clicks on a slow table would open a session for each.
+static GATE: LazyLock<Arc<tokio::sync::Semaphore>> = LazyLock::new(|| Arc::new(tokio::sync::Semaphore::new(POOL_MAX)));
 const POOL_IDLE: Duration = Duration::from_secs(300);
 
 /// A connection from the pool. Goes back when dropped, if it is still open.
@@ -93,6 +97,7 @@ pub struct Pooled {
     /// server, port, user, database, ssl: also the key of the cached table lists
     pub key: String,
     c: Option<Client>,
+    _turn: Option<tokio::sync::OwnedSemaphorePermit>,
 }
 impl Deref for Pooled {
     type Target = Client;
@@ -103,6 +108,12 @@ impl Deref for Pooled {
 impl DerefMut for Pooled {
     fn deref_mut(&mut self) -> &mut Client {
         self.c.as_mut().expect("client")
+    }
+}
+impl Pooled {
+    /// Keep the connection for good: it does not go back to the pool.
+    pub fn take(mut self) -> Client {
+        self.c.take().expect("client")
     }
 }
 impl Drop for Pooled {
@@ -123,11 +134,13 @@ fn key(c: &Conn) -> String {
 fn forget() {
     POOL.lock().unwrap().clear();
     impact::forget();
+    imp::forget();
 }
 
 /// A kept connection if there is one, else a new one.
 async fn open(c: &Conn) -> R<Pooled> {
     let key = key(c);
+    let turn = GATE.clone().acquire_owned().await.map_err(|e| e.to_string())?;
     let kept = {
         let mut p = POOL.lock().unwrap();
         // close what sat unused too long, for every database: the server counts them as sessions
@@ -137,10 +150,12 @@ async fn open(c: &Conn) -> R<Pooled> {
         });
         p.get_mut(&key).and_then(|v| v.pop())
     };
-    match kept {
-        Some((_, cl)) => Ok(Pooled { key, c: Some(cl) }),
-        None => dial(c, key).await,
-    }
+    let mut p = match kept {
+        Some((_, cl)) => Pooled { key, c: Some(cl), _turn: None },
+        None => dial(c, key).await?,
+    };
+    p._turn = Some(turn);
+    Ok(p)
 }
 
 /// Always a new connection: login and database switch must check the password on the server.
@@ -148,6 +163,8 @@ async fn dial(c: &Conn, key: String) -> R<Pooled> {
     let mut cfg = Config::new();
     cfg.host(&c.host).port(c.port).user(&c.user).password(&c.password).dbname(&c.db);
     cfg.application_name("pgdbmanager").connect_timeout(Duration::from_secs(10));
+    // a firewall that drops quiet connections must not leave the next click hanging
+    cfg.keepalives(true).keepalives_idle(Duration::from_secs(30));
     cfg.ssl_mode(match c.ssl.as_str() {
         "disable" => SslMode::Disable,
         "prefer" => SslMode::Prefer,
@@ -157,7 +174,7 @@ async fn dial(c: &Conn, key: String) -> R<Pooled> {
     let tls = native_tls::TlsConnector::builder().danger_accept_invalid_certs(lax).danger_accept_invalid_hostnames(lax).build().map_err(|e| e.to_string())?;
     let (cl, conn) = cfg.connect(postgres_native_tls::MakeTlsConnector::new(tls)).await?;
     tokio::spawn(conn);
-    Ok(Pooled { key, c: Some(cl) })
+    Ok(Pooled { key, c: Some(cl), _turn: None })
 }
 
 /// Every query runs in here: one snapshot, READ ONLY, kind to a busy server.
@@ -217,7 +234,46 @@ async fn logout(State(app): State<App>, h: HeaderMap, Json(_): Json<Value>) -> R
     Ok(Json(json!({})))
 }
 async fn schema(State(app): State<App>, h: HeaderMap, Json(_): Json<Value>) -> R<Response> {
-    json_sql(&who(&app, &h)?.1, include_str!("schema.sql")).await
+    let c = who(&app, &h)?.1;
+    let out = json_sql(&c, include_str!("schema.sql")).await?;
+    // Read the table and FK lists now, on another connection: the first record list or
+    // delete check after a login must not wait for them (about a second on thousands of tables).
+    tokio::spawn(async move {
+        if let Ok(mut cl) = open(&c).await {
+            let key = cl.key.clone();
+            if let Ok(tx) = ro(&mut cl).await {
+                let _ = impact::warm(&tx, &key).await;
+            }
+        }
+    });
+    Ok(out)
+}
+
+/// What the page keeps between runs: last login without the password, diagram layouts, metadata
+/// links. One small JSON file next to the web data. The window itself is in private mode and
+/// keeps nothing, so without this file every start would begin from zero.
+const MEM_MAX: usize = 4 << 20;
+fn mem_file() -> std::path::PathBuf {
+    window::data_dir().join("ayar.json")
+}
+async fn mem_get() -> Response {
+    let s = std::fs::read_to_string(mem_file()).ok().filter(|s| serde_json::from_str::<Value>(s).is_ok_and(|v| v.is_object()));
+    ([(header::CONTENT_TYPE, "application/json")], s.unwrap_or_else(|| "{}".into())).into_response()
+}
+async fn mem_put(Json(v): Json<Value>) -> R<Json<Value>> {
+    let s = v.to_string();
+    if !v.is_object() || s.len() > MEM_MAX {
+        return Err("Ayarlar saklanamadı".into());
+    }
+    let (file, tmp) = (mem_file(), mem_file().with_extension("yeni"));
+    // new file first, then swap: a crash in between never leaves half a file
+    let io = (|| {
+        std::fs::create_dir_all(window::data_dir())?;
+        std::fs::write(&tmp, s)?;
+        std::fs::rename(&tmp, &file)
+    })();
+    io.map_err(|e| E(format!("Ayarlar saklanamadı: {e}")))?;
+    Ok(Json(json!({})))
 }
 async fn health(State(app): State<App>, h: HeaderMap, Json(_): Json<Value>) -> R<Response> {
     json_sql(&who(&app, &h)?.1, include_str!("health.sql")).await
@@ -238,7 +294,8 @@ async fn rows(State(app): State<App>, h: HeaderMap, Json(p): Json<Pick>) -> R<Js
     // order is read in stored order as before: sorting it all would make the first page slow.
     let mut ord = vec![];
     if let Some(s) = &p.sort {
-        ord.push(format!("{} {} NULLS LAST", r.order(&s.col)?, if s.desc { "DESC" } else { "ASC" }));
+        // the order an index gives, forward or backward: empty cells last going up, first going down
+        ord.push(format!("{} {}", r.order(&s.col)?, if s.desc { "DESC NULLS FIRST" } else { "ASC NULLS LAST" }));
         if r.pk.is_empty() {
             ord.push("c.tableoid, c.ctid".into());
         }
@@ -295,7 +352,7 @@ async fn index() -> R<Response> {
     let csp = format!(
         "default-src 'none'; script-src 'nonce-{n}'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
     );
-    let script = format!("<script nonce=\"{n}\">{}</script>", include_str!("app.js"));
+    let script = format!("<script nonce=\"{n}\">{}\n{}\n{}</script>", include_str!("app.js"), include_str!("import.js"), include_str!("aktar.js"));
     let html = include_str!("index.html").replacen("<!-- APP_SCRIPT -->", &script, 1);
     let head =
         [(header::CONTENT_TYPE, "text/html; charset=utf-8".to_string()), (header::CACHE_CONTROL, "no-store".into()), (header::CONTENT_SECURITY_POLICY, csp)];
@@ -305,6 +362,7 @@ async fn index() -> R<Response> {
 fn router() -> Router {
     Router::new()
         .route("/", get(index))
+        .route("/api/mem", get(mem_get).post(mem_put))
         .route("/api/connect", post(connect))
         .route("/api/switch", post(switch))
         .route("/api/logout", post(logout))
@@ -321,6 +379,13 @@ fn router() -> Router {
         .route("/api/reports", post(tools::reports))
         .route("/api/geo", post(tools::geo))
         .route("/api/objs", post(tools::objs))
+        .route("/api/imp/info", post(imp::info))
+        .route("/api/imp/srs", post(imp::srs))
+        .route("/api/imp/begin", post(imp::begin))
+        .route("/api/imp/rows", post(imp::rows))
+        .route("/api/imp/check", post(imp::check))
+        .route("/api/imp/run", post(imp::run))
+        .route("/api/imp/cancel", post(imp::cancel))
         .layer(DefaultBodyLimit::max(128 << 20))
         .with_state(App::default())
 }

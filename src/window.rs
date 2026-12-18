@@ -55,6 +55,11 @@ fn print(v: &WebView, id: u64, px: EventLoopProxy<Ev>) {
     }
 }
 
+/// Folder of this user for web data and kept settings. Never next to the exe.
+pub fn data_dir() -> PathBuf {
+    std::env::var_os("LOCALAPPDATA").map_or_else(std::env::temp_dir, PathBuf::from).join("pgdbmanager")
+}
+
 /// What both views share: leaves no trace on disk, can go nowhere else.
 fn view<'a>(ctx: &'a mut WebContext, home: &'static str) -> WebViewBuilder<'a> {
     WebViewBuilder::new_with_web_context(ctx)
@@ -76,9 +81,7 @@ pub fn run(app: Router, rt: tokio::runtime::Handle) -> Result<(), Box<dyn std::e
         .with_inner_size(LogicalSize::new(1280.0, 820.0))
         .with_visible(false)
         .build(&ev)?;
-    // web data must not sit next to the exe
-    let data = std::env::var_os("LOCALAPPDATA").map_or_else(std::env::temp_dir, PathBuf::from).join("pgdbmanager");
-    let mut ctx = WebContext::new(Some(data));
+    let mut ctx = WebContext::new(Some(data_dir()));
     let ready = px.clone();
     let main = view(&mut ctx, "http://app.localhost/")
         .with_on_page_load_handler(move |event, _| {
@@ -110,6 +113,8 @@ pub fn run(app: Router, rt: tokio::runtime::Handle) -> Result<(), Box<dyn std::e
                 win.set_visible(true);
             }
             Event::UserEvent(Ev::Start(html, tx)) => {
+                // a print that timed out has nobody waiting: close its hidden view
+                jobs.retain(|_, (_, waiting)| !waiting.is_closed());
                 next += 1;
                 let (id, p) = (next, px.clone());
                 let made = view(&mut ctx, "http://doc.localhost/")

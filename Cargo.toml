@@ -2,7 +2,7 @@
 name = "pgdbmanager"
 version = "0.1.0"
 edition = "2021"
-description = "PostgreSQL için salt okur masaüstü aracı: ER diyagramı, silme etkisi, denetim, PDF çıktı"
+description = "PostgreSQL masaüstü aracı: ER diyagramı, silme etkisi, pano, veri aktarımı (CSV, Excel, Shapefile, GeoJSON, KML), PDF çıktı"
 repository = "https://github.com/kaanyildizz/pgdbmanager"
 publish = false
 

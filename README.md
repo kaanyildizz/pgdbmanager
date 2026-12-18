@@ -1,13 +1,15 @@
 # pgdbmanager
 
-PostgreSQL için Windows masaüstü aracı. Veritabanını **yalnız okur**.
+PostgreSQL için Windows masaüstü aracı. İnceleme ekranları veritabanını **yalnız okur**; veritabanına yalnız **Veri aktarımı** ekranı, sen onaylayınca yazar.
 
-pgAdmin'de olmayan işlere odaklanır:
+pgAdmin ve DBeaver'da olmayan ya da zahmetli olan işlere odaklanır:
 
 - **Diyagram**: şemadaki tablo, View ve Materialized View ilişkilerini gösterir. Çizgi rengi, ana kayıt silinince ne olacağını gösterir; açıklama kutusu bunu anlatır. Uzak görünümde çizim sadeleşir; yakınlaşınca kolon ayrıntıları açılır. Metadata dosyasındaki ilişkiler de eklenebilir; metadata ve taşınan yerleşim veritabanı başına saklanır. SVG ve PNG olarak indirilebilir; tek sayfaya sığmayan diyagram baskıda numaralı parçalara bölünür.
 - **Pano**: veritabanının durumu grafiklerle: sağlık göstergeleri, yapı kalitesi (açıklama, anahtar, FK indeksi payı), en büyük tablolar, okuma şekli, ölü kayıt, yazma yoğunluğu. Sayılar istatistik görünümlerinden ve katalogdan gelir, kayıt ve dosya boyutu okunmaz; binlerce tabloda da hemen açılır.
 - **Bağımlılık**: kayıt seç, silinirse hangi kayıtların etkileneceğini gör. Silmenin engellenip engellenmediği ve her tabloya ne olacağı yazar. FK etkileri, metadata eşleşmeleri ve bağlı dosyalar (`ilgilitablo` / `ilgilitablo_verikodu`) ayrı gösterilir. Kaydın bağlı olduğu üst kayıtlar da zincir boyunca listelenir. Kayıt listesi sayfalanır ve kolona göre sıralanır.
 - **Tablo kataloğu**: tablo ya da kolon adıyla arar.
+- **Veri aktarımı**: CSV / TXT, Excel (.xlsx), Shapefile (ayrı dosyalar ya da .zip), GeoJSON ve KML / KMZ dosyasını yeni ya da var olan tabloya alır. Karakter kodu, ayırıcı, ondalık işareti, tarih sırası ve kolon tipleri dosyadan tahmin edilir. Koordinat sistemi `.prj` dosyasından tanınır, yoksa adaylar verinin düşeceği yerle listelenir; veri istenirse EPSG:4326'ya çevrilir, Z atılır. Var olan tabloda sıra (sequence / identity) geride kalmışsa düzeltilir, aktarımdan sonra en büyük anahtara çekilir. Önce "Kontrol et" hiçbir şey yazmadan dener; "Aktar" tek işlemde yazar, hata olursa hiçbir satır kalmaz.
+- **Hızlı bul** (Ctrl+K): tablo adını yaz, kayıtlarına, diyagramına ya da katalog satırına git.
 - Her ekran **yazdırılır**, **PDF** ya da **Excel** olarak iner (A4–A0).
 - Tapu (`tk_` ile başlayan) ve Netcad Dashboards tabloları baştan gizlidir; sol menüdeki "Tablolara dahil et" grubundan ayrı ayrı açılır. Netcad Dashboards listesi `src/app.js` içindeki `NDN`'dedir; bir tablo yalnız bu adlardan en az 5'ini barındıran şemadaysa gruba girer.
 
@@ -39,14 +41,14 @@ cargo run                    # geliştirme sürümü
 cargo build --release        # dağıtım exe'si: target\release\pgdbmanager.exe
 ```
 
-İki sürüm de yönetici izni istemez; uygulama yalnız okur, sistemde bir şey değiştirmez.
+İki sürüm de yönetici izni istemez; uygulama sistemde bir şey değiştirmez. Son bağlantı bilgisi (parola hariç) ve diyagram yerleşimi `%LOCALAPPDATA%\pgdbmanager\ayar.json` dosyasında durur.
 
 Dağıtım paketi: `target\release\pgdbmanager.exe` + `docs\KULLANIM.md` (adı `OKU.txt`). Yeni sürümde bu iki dosya `pgdbmanager-0.1.0` klasöründe zip'lenir ve `dist\` klasöründeki paketin yerine konur. Aynı dosyalar denemek için `dist\pgdbmanager-0.1.0\` klasörüne açık olarak da konur; bu klasör yalnız yerelde kalır, depoya girmez.
 
 ## Test
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File tests\run.ps1           # güvenlik + silme testleri
+powershell -ExecutionPolicy Bypass -File tests\run.ps1           # güvenlik + aktarım + silme testleri
 powershell -ExecutionPolicy Bypass -File tests\run.ps1 -Ekran    # ek olarak her ekranın görüntüsü (tests\.calisma)
 ```
 
@@ -58,6 +60,7 @@ powershell -ExecutionPolicy Bypass -File tests\run.ps1 -Ekran    # ek olarak her
 | `tests/evil.sql` | Tuzaklar: zehirli tablo/kolon adları, kötü cast, operatör, fonksiyon |
 | `tests/sec.mjs` | SQL injection, XSS, CSP, ağ kilidi; sayfalama, sıralama, üst kayıtlar, önbellek, Excel; gerçek silme ile tahmini karşılaştırır, geri alma betiğini dener |
 | `tests/sec2.mjs` | Salt okur rol, kilitli tablo, yazdırma, filtre, büyük diyagram baskısı |
+| `tests/imp.mjs`, `tests/fx/` | Veri aktarımı: her dosya türü ekrandan aktarılır, tablo psql ile geri okunur. Koordinat dönüşümü, Z, delikli alan, sıra düzeltme, çakışma, salt okur rol, zehirli adlar |
 | `tests/shot.mjs` | Ekran görüntüleri ve örnek PDF'ler |
 
 Her PR'dan önce `tests\run.ps1` geçmeli. GitHub Actions her push'ta biçim, clippy ve derlemeye bakar (arayüz testi orada koşmaz).
@@ -69,23 +72,26 @@ src/main.rs       HTTP uçları (axum), bağlantı, oturum, sayfa + CSP
 src/window.rs     Pencere (tao + wry/WebView2), PDF basımı
 src/impact.rs     Bağımlılık sorgusu: FK zinciri ve eşleşen kayıtlar
 src/tools.rs      Raporlar, yetim kayıt, geometri denetimi, yapı listesi
+src/imp.rs        Veri aktarımı: geçici tablo, kontrol, tek işlemde yazma, koordinat sistemi arama
 src/*.sql         Katalog sorguları; reports.sql başlığı: -- @grup|başlık|not[|i]
 src/index.html    Pencere düzeni ve stiller
 src/app.js        Ekranlar, metadata okuma, diyagram ve kullanıcı işlemleri
+src/import.js     Dosya okuyucular: CSV, XLSX, Shapefile, GeoJSON, KML, zip; tip ve koordinat tahmini
+src/aktar.js      Veri aktarımı ekranı
 build.rs          Manifest (yönetici izni istemez) ve ikon
 ```
 
 Sayfa ve API ağ portu açmadan, uygulama içi `app.localhost` protokolüyle çalışır.
 
-Hız: bağlantılar oturum boyunca havuzda tutulur (veritabanı başına en çok 4, boşta 5 dakika). Tablo ve FK listeleri her istekte yeniden okunmaz; katalog parmak izi (`stamp.sql`: satır sayısı ve xmin toplamı) değişmedikçe bellekteki liste kullanılır, böylece yeni bir FK hiçbir zaman kaçmaz. 3000 tabloda kayıt listesi ve bağımlılık hesabı ilk istekten sonra 30-60 ms sürer.
+Hız: bağlantılar oturum boyunca havuzda tutulur (veritabanı başına en çok 8, boşta 5 dakika; aynı anda en çok 8 sorgu). Tablo ve FK listeleri her istekte yeniden okunmaz; katalog parmak izi (`stamp.sql`: satır sayısı ve xmin toplamı) değişmedikçe bellekteki liste kullanılır, böylece yeni bir FK hiçbir zaman kaçmaz. 3000 tabloda kayıt listesi ve bağımlılık hesabı ilk istekten sonra 30-60 ms sürer.
 
 ## Değişmez kurallar
 
 Bu kurallar güvenlik için. Bozan değişiklik birleşmez.
 
-1. **Salt okur.** Araç veritabanına yazmaz. Her sorgu `READ ONLY` işlemde, sabit `search_path` ile çalışır.
-2. **Elle SQL girişi yok.** Ekrandan yalnız tablo OID'si, kolon adı ve değer gelir. Değerler parametre olarak bağlanır, adlar `quote_ident` ile yazılır.
-3. **CSP.** `main.rs`, `app.js` içeriğini sayfaya tek bir nonce ile ekler. Satır içi olay (`onclick="…"`) yazılmaz, resim yalnız `data:` olur, dışarıya istek çıkmaz.
+1. **İnceleme salt okur.** Veri aktarımı dışındaki her sorgu `READ ONLY` işlemde, sabit `search_path` ile çalışır. Yazan tek yer `src/imp.rs`'tir: ayrı bir bağlantıda, yalnız kullanıcının seçtiği tabloya, onay penceresinden sonra ve tek işlemde yazar. Başka bir uca yazma eklenmez.
+2. **Elle SQL girişi yok.** Ekrandan yalnız tablo OID'si, kolon adı ve değer gelir. Değerler parametre olarak bağlanır, adlar `quote_ident` ile yazılır. Aktarımda dosya satırları `COPY` ile veri olarak gider; tip adı sabit listeden seçilir.
+3. **CSP.** `main.rs`, `app.js`, `import.js` ve `aktar.js` içeriğini sayfaya tek bir nonce ile ekler. Satır içi olay (`onclick="…"`) yazılmaz, resim yalnız `data:` olur, dışarıya istek çıkmaz.
 4. **Port yok.** Uygulama dinleyen soket açmaz.
 5. Tapu ve Netcad Dashboards tabloları ekranda gizli olsa da bağımlılık hesabına girer.
 

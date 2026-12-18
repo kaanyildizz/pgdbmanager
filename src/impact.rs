@@ -220,9 +220,10 @@ struct Fk {
 }
 
 impl Fk {
-    /// SET NULL on a NOT NULL column gives an error, so it blocks too.
+    /// SET NULL on a NOT NULL column gives an error, so it blocks too. So does SET DEFAULT on a
+    /// NOT NULL column with no default.
     fn blocks(&self) -> bool {
-        matches!(self.act.as_str(), "a" | "r") || (self.act == "n" && self.set_nn)
+        matches!(self.act.as_str(), "a" | "r") || (matches!(self.act.as_str(), "n" | "d") && self.set_nn)
     }
 }
 
@@ -264,6 +265,13 @@ fn store(key: &str, stamp: &str, f: impl FnOnce(&mut Cat)) {
 pub async fn rels(tx: &Transaction<'_>, key: &str) -> R<Arc<Rels>> {
     let s = stamp(tx).await?;
     rels_at(tx, key, &s).await
+}
+/// Fill the kept lists ahead of the first click.
+pub async fn warm(tx: &Transaction<'_>, key: &str) -> R<()> {
+    let s = stamp(tx).await?;
+    rels_at(tx, key, &s).await?;
+    fks_at(tx, key, &s).await?;
+    Ok(())
 }
 async fn rels_at(tx: &Transaction<'_>, key: &str, s: &str) -> R<Arc<Rels>> {
     if let Some(r) = cached(key, s, |c| c.rels.clone()) {
@@ -593,7 +601,8 @@ impl Impact {
     fn order(&self) -> (Vec<u32>, bool) {
         let set: HashSet<u32> = self.gone.keys().map(|r| self.top(r.0)).collect();
         let mut left: Vec<u32> = set.into_iter().collect();
-        left.sort_by(|a, b| self.rels[a].name.cmp(&self.rels[b].name));
+        let name = |t: &u32| self.rels.get(t).map(|r| r.name.as_str()).unwrap_or("");
+        left.sort_by(|a, b| name(a).cmp(name(b)));
         let (mut out, mut looped) = (vec![], false);
         while !left.is_empty() {
             let free = left.iter().position(|t| {

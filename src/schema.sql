@@ -43,11 +43,12 @@ SELECT json_build_object(
    SELECT coalesce(json_agg(json_build_object('oid',c.oid::int8,'schema',n.nspname,'table',c.relname,'col',a.attname)
      ORDER BY n.nspname,c.relname,a.attnum),'[]') FROM pg_attribute a JOIN spatial_types t ON t.oid=a.atttypid
      JOIN pg_class c ON c.oid=a.attrelid JOIN pg_namespace n ON n.oid=c.relnamespace
-     WHERE a.attnum>0 AND NOT a.attisdropped AND c.relkind IN ('r','p','m') AND n.nspname !~ '^pg_' AND n.nspname<>'information_schema'),
+     WHERE a.attnum>0 AND NOT a.attisdropped AND c.relkind IN ('r','p','m') AND NOT c.relispartition AND n.nspname !~ '^pg_' AND n.nspname<>'information_schema'),
  'fks', (SELECT coalesce(json_agg(f ORDER BY f.name), '[]') FROM (
    SELECT k.conname AS name, k.conrelid::int8 AS child, k.confrelid::int8 AS parent, k.confdeltype AS act,
-     -- SET NULL on a NOT NULL column: the delete fails, so it blocks
-     k.confdeltype = 'n' AND EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = k.conrelid AND a.attnum = ANY (k.conkey) AND a.attnotnull
+     -- SET NULL on a NOT NULL column, or SET DEFAULT on one with no default: the delete fails, so it blocks
+     k.confdeltype IN ('n', 'd') AND EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = k.conrelid AND a.attnum = ANY (k.conkey) AND a.attnotnull
+       AND (k.confdeltype = 'n' OR NOT a.atthasdef)
        AND (coalesce(jsonb_typeof(to_jsonb(k)->'confdelsetcols'), 'null') <> 'array' OR to_jsonb(k)->'confdelsetcols' @> to_jsonb(a.attnum))) AS bad,
      -- one to one: a plain unique index on exactly the FK columns
      EXISTS (SELECT 1 FROM pg_index i WHERE i.indrelid = k.conrelid AND i.indisunique AND i.indisvalid AND i.indpred IS NULL AND i.indexprs IS NULL
