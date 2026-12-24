@@ -178,10 +178,20 @@ dialog{border:0;border-radius:14px;padding:0;box-shadow:0 24px 70px #0f2a3059;co
 #ia-bar{position:sticky;bottom:0;z-index:3;display:flex;gap:10px;align-items:center;padding:12px 16px;box-shadow:0 -6px 18px #0f2a3014,0 30px 0 var(--bg)}#ia-bar .go{min-width:110px}
 #ia-work{min-width:0}#ia-work.working{color:var(--acc);font-weight:600}#ia-work.working::before{content:"";display:inline-block;width:13px;height:13px;margin-right:8px;vertical-align:-2px;border:2px solid #cfe3e2;border-top-color:var(--acc);border-radius:50%;animation:spin .8s linear infinite}
 .ia-done .bar{margin:16px 0 0}
+
+/* version upgrade */
+.yk-iki{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px}.yk-iki h3{margin-top:0}.dlg:has(.yk-iki){width:min(860px,94vw)}.dlg details{margin:0 0 10px}
+.yk-is .yk-iki{grid-template-columns:300px minmax(0,1fr)}.yk-is .bar:empty{display:none}
+.yk-kv th,.yk-kv td{padding:5px 8px 5px 0}.yk-kv th{width:1%}
+.yk-adim{list-style:none;margin:0;padding:0;display:grid;gap:2px;align-content:start}.yk-adim li{display:flex;gap:10px;align-items:center;padding:5px 8px;border-radius:7px;color:var(--dim)}.yk-adim small{margin-left:auto;font-variant-numeric:tabular-nums}
+.yk-adim i{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;border:1.5px solid var(--ctl);font-style:normal;font-size:12px;font-weight:600;flex:none}
+.yk-adim .ok,.yk-adim .on,.yk-adim .x{color:var(--ink)}.yk-adim .ok i{background:var(--ok);border-color:var(--ok);color:#fff}.yk-adim .x i{background:var(--del);border-color:var(--del);color:#fff}.yk-adim .on{background:var(--accbg);font-weight:600}.yk-adim .on i{border-color:var(--acc);border-top-color:transparent;animation:spin .8s linear infinite}
+.yk-log{margin:0;padding:12px 14px;height:420px;overflow:auto;background:#10242a;color:#d6e4e4;border-radius:8px;font:12px/1.55 Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+.yk-is{margin-bottom:12px}.card.ia-sec details{margin-top:10px}#yk-giris{width:min(980px,94vw);margin:0 20px 20px}#yk-giris .loading{min-height:0;color:#fff}
 </style></head><body>
 <div id="login" hidden></div>
 <div id="app" hidden>
- <div id="side"><div class="brand"><svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#246a70"/><g fill="none" stroke="#fff" stroke-width="3.5"><ellipse cx="32" cy="19" rx="15" ry="6"/><path d="M17 19v26c0 3.3 6.7 6 15 6s15-2.7 15-6V19M17 32c0 3.3 6.7 6 15 6s15-2.7 15-6"/></g></svg><div><b>pgdbmanager</b><small>PostgreSQL · inceleme ve aktarım</small></div></div>
+ <div id="side"><div class="brand"><svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#246a70"/><g fill="none" stroke="#fff" stroke-width="3.5"><ellipse cx="32" cy="19" rx="15" ry="6"/><path d="M17 19v26c0 3.3 6.7 6 15 6s15-2.7 15-6V19M17 32c0 3.3 6.7 6 15 6s15-2.7 15-6"/></g></svg><div><b>pgdbmanager</b><small>PostgreSQL · inceleme, aktarım, yükseltme</small></div></div>
   <div class="conn"><span class="lbl">Veritabanı<button id="reload" type="button" aria-label="Yapıyı yeniden oku" data-tip="Yapıyı yeniden oku: yeni tablolar ve kolonlar görünür">↻</button></span><select id="dbs" aria-label="Veritabanı"></select><div id="info"></div></div>
   <button id="find" type="button" aria-label="Tablo ya da ekran bul"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg>Hızlı bul<kbd>Ctrl K</kbd></button>
   <div class="grp" role="group" aria-labelledby="grpl"><span class="lbl" id="grpl">Tablolara dahil et <span class="q" tabindex="0" data-tip="Bu gruplar baştan gizlidir: katalog, diyagram, indeksler ve Pano&#39;da görünmez. Bağımlılık hesabı gizliyken de onları sayar.">?</span></span>

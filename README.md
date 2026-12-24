@@ -1,6 +1,6 @@
 # pgdbmanager
 
-PostgreSQL için Windows masaüstü aracı. İnceleme ekranları veritabanını **yalnız okur**; veritabanına yalnız **Veri aktarımı** ekranı, sen onaylayınca yazar.
+PostgreSQL için Windows masaüstü aracı. İnceleme ekranları veritabanını **yalnız okur**; veritabanına yalnız **Veri aktarımı** ekranı, sen onaylayınca yazar. **Sürüm yükseltme** ekranı PostgreSQL'i Linux sunucusunda yeni sürüme taşır; her kritik adımı ayrı onayla yapar.
 
 pgAdmin ve DBeaver'da olmayan ya da zahmetli olan işlere odaklanır:
 
@@ -9,6 +9,7 @@ pgAdmin ve DBeaver'da olmayan ya da zahmetli olan işlere odaklanır:
 - **Bağımlılık**: kayıt seç, silinirse hangi kayıtların etkileneceğini gör. Silmenin engellenip engellenmediği ve her tabloya ne olacağı yazar. FK etkileri, metadata eşleşmeleri ve bağlı dosyalar (`ilgilitablo` / `ilgilitablo_verikodu`) ayrı gösterilir. Kaydın bağlı olduğu üst kayıtlar da zincir boyunca listelenir. Kayıt listesi sayfalanır ve kolona göre sıralanır.
 - **Tablo kataloğu**: tablo ya da kolon adıyla arar.
 - **Veri aktarımı**: CSV / TXT, Excel (.xlsx), Shapefile (ayrı dosyalar ya da .zip), GeoJSON ve KML / KMZ dosyasını yeni ya da var olan tabloya alır. Karakter kodu, ayırıcı, ondalık işareti, tarih sırası ve kolon tipleri dosyadan tahmin edilir. Koordinat sistemi `.prj` dosyasından tanınır, yoksa adaylar verinin düşeceği yerle listelenir; veri istenirse EPSG:4326'ya çevrilir, Z atılır. Var olan tabloda sıra (sequence / identity) geride kalmışsa düzeltilir, aktarımdan sonra en büyük anahtara çekilir. Önce "Kontrol et" hiçbir şey yazmadan dener; "Aktar" tek işlemde yazar, hata olursa hiçbir satır kalmaz.
+- **Sürüm yükseltme**: Debian / Ubuntu üstündeki PostgreSQL'i PostGIS'iyle birlikte daha yeni bir ana sürüme taşır. Sürüm listesi her gün postgresql.org'dan ve sunucunun paket deposundan (apt.postgresql.org) okunur; yalnız şu ankinden yeni ve gerçekten kurulabilen sürümler çıkar. Tam yedek alınıp açılarak denenir, yeni sürüm boş bir porta kurulur, veri taşınır, şema, yetkiler ve her satır iki tarafta karşılaştırılır. Tek bir açıklanamayan fark varsa geçiş yapılmaz. Geçişten sonra adres, port, veritabanları, kullanıcılar ve parolalar aynıdır; eski sürüm silinmez, "Geri dön" ile geri gelir.
 - **Hızlı bul** (Ctrl+K): tablo adını yaz, kayıtlarına, diyagramına ya da katalog satırına git.
 - Her ekran **yazdırılır**, **PDF** ya da **Excel** olarak iner (A4–A0).
 - Tapu (`tk_` ile başlayan) ve Netcad Dashboards tabloları baştan gizlidir; sol menüdeki "Tablolara dahil et" grubundan ayrı ayrı açılır. Netcad Dashboards listesi `src/app.js` içindeki `NDN`'dedir; bir tablo yalnız bu adlardan en az 5'ini barındıran şemadaysa gruba girer.
@@ -61,6 +62,7 @@ powershell -ExecutionPolicy Bypass -File tests\run.ps1 -Ekran    # ek olarak her
 | `tests/sec.mjs` | SQL injection, XSS, CSP, ağ kilidi; sayfalama, sıralama, üst kayıtlar, önbellek, Excel; gerçek silme ile tahmini karşılaştırır, geri alma betiğini dener |
 | `tests/sec2.mjs` | Salt okur rol, kilitli tablo, yazdırma, filtre, büyük diyagram baskısı |
 | `tests/imp.mjs`, `tests/fx/` | Veri aktarımı: her dosya türü ekrandan aktarılır, tablo psql ile geri okunur. Koordinat dönüşümü, Z, delikli alan, sıra düzeltme, çakışma, salt okur rol, zehirli adlar |
+| `tests/yukselt.sh`, `yukselt.sql` | Sürüm yükseltme betiği. `run.ps1` bunu koşmaz: systemd'li, tek kullanımlık bir Debian / Ubuntu ister (WSL olur). Kendi küçük kümesini 5460 portunda kurar; değiştirilen satır, silinen indeks, değişen yetki, öldürülen iş, dolan disk, açılmayan servis, yeniden başlayan sunucu ve geri dönüş denenir |
 | `tests/shot.mjs` | Ekran görüntüleri ve örnek PDF'ler |
 
 Her PR'dan önce `tests\run.ps1` geçmeli. GitHub Actions her push'ta biçim, clippy ve derlemeye bakar (arayüz testi orada koşmaz).
@@ -73,11 +75,14 @@ src/window.rs     Pencere (tao + wry/WebView2), PDF basımı
 src/impact.rs     Bağımlılık sorgusu: FK zinciri ve eşleşen kayıtlar
 src/tools.rs      Raporlar, yetim kayıt, geometri denetimi, yapı listesi
 src/imp.rs        Veri aktarımı: geçici tablo, kontrol, tek işlemde yazma, koordinat sistemi arama
+src/yuk.rs        Sürüm yükseltme: sunucuya bağlanma (ssh.exe ya da wsl.exe), izinli komut listesi, dışarıdan deneme
 src/*.sql         Katalog sorguları; reports.sql başlığı: -- @grup|başlık|not[|i]
 src/index.html    Pencere düzeni ve stiller
 src/app.js        Ekranlar, metadata okuma, diyagram ve kullanıcı işlemleri
 src/import.js     Dosya okuyucular: CSV, XLSX, Shapefile, GeoJSON, KML, zip; tip ve koordinat tahmini
 src/aktar.js      Veri aktarımı ekranı
+src/yukselt.js    Sürüm yükseltme ekranı
+server/pgdbm-yukselt.sh  Yükseltmenin kendisi: sunucuda çalışan tek betik, exe'nin içine gömülür
 build.rs          Manifest (yönetici izni istemez) ve ikon
 ```
 
@@ -89,11 +94,12 @@ Hız: bağlantılar oturum boyunca havuzda tutulur (veritabanı başına en çok
 
 Bu kurallar güvenlik için. Bozan değişiklik birleşmez.
 
-1. **İnceleme salt okur.** Veri aktarımı dışındaki her sorgu `READ ONLY` işlemde, sabit `search_path` ile çalışır. Yazan tek yer `src/imp.rs`'tir: ayrı bir bağlantıda, yalnız kullanıcının seçtiği tabloya, onay penceresinden sonra ve tek işlemde yazar. Başka bir uca yazma eklenmez.
+1. **İnceleme salt okur.** Veri aktarımı dışındaki her sorgu `READ ONLY` işlemde, sabit `search_path` ile çalışır. Yazan tek yer `src/imp.rs`'tir: ayrı bir bağlantıda, yalnız kullanıcının seçtiği tabloya, onay penceresinden sonra ve tek işlemde yazar. `src/yuk.rs` veritabanına kalıcı bir şey yazmaz (geçişteki yazma denemesi geçici tabloda yapılır ve geri alınır); sunucudaki işi `server/pgdbm-yukselt.sh` yapar ve yalnız oradaki sabit komutlar çağrılabilir. Başka bir uca yazma eklenmez.
 2. **Elle SQL girişi yok.** Ekrandan yalnız tablo OID'si, kolon adı ve değer gelir. Değerler parametre olarak bağlanır, adlar `quote_ident` ile yazılır. Aktarımda dosya satırları `COPY` ile veri olarak gider; tip adı sabit listeden seçilir.
-3. **CSP.** `main.rs`, `app.js`, `import.js` ve `aktar.js` içeriğini sayfaya tek bir nonce ile ekler. Satır içi olay (`onclick="…"`) yazılmaz, resim yalnız `data:` olur, dışarıya istek çıkmaz.
+3. **CSP.** `main.rs`, `app.js`, `import.js`, `aktar.js` ve `yukselt.js` içeriğini sayfaya tek bir nonce ile ekler. Satır içi olay (`onclick="…"`) yazılmaz, resim yalnız `data:` olur, dışarıya istek çıkmaz.
 4. **Port yok.** Uygulama dinleyen soket açmaz.
-5. Tapu ve Netcad Dashboards tabloları ekranda gizli olsa da bağımlılık hesabına girer.
+5. **Yükseltme eskiyi bozmaz.** Eski kümenin veri dizini silinmez, taşınmaz, üzerine yazılmaz; `pg_upgrade --link` / `--swap` kullanılmaz. Yedek açılıp denenmeden kurulum başlamaz. Açıklanamayan tek fark geçişi durdurur ve bunu geçmenin yolu yoktur. Parola günlüğe ve komut satırına yazılmaz.
+6. Tapu ve Netcad Dashboards tabloları ekranda gizli olsa da bağımlılık hesabına girer.
 
 ## Birlikte çalışma
 

@@ -1,6 +1,6 @@
 # pgdbmanager — kullanım
 
-PostgreSQL için masaüstü araç. İnceleme ekranları veritabanını yalnız okur; veritabanına yalnız Veri aktarımı ekranı, sen onaylayınca yazar.
+PostgreSQL için masaüstü araç. İnceleme ekranları veritabanını yalnız okur; veritabanına yalnız Veri aktarımı ekranı, sen onaylayınca yazar. Sürüm yükseltme ekranı PostgreSQL'in kendisini Linux sunucusunda yeni sürüme taşır.
 
 `pgdbmanager.exe` dosyasına çift tıkla; yönetici izni istemez. Kendi penceresi açılır. Pencereyi kapatınca araç kapanır. Kurulum yok. Microsoft Edge WebView2 gerekir (Windows 11'de hazır gelir).
 
@@ -35,6 +35,23 @@ Menüde "Veri aktarımı". Dosyayı pencereye bırak ya da "Dosya seç" de. Dosy
 - **Aktar**: veritabanını, tabloyu ve satır sayısını söyleyen onay penceresinden sonra tek işlemde yazar. Bir satır bile yazılamazsa hiçbiri yazılmaz ve neden söylenir. Bittiğinde eklenen / güncellenen / atlanan satır sayısı ve "Kayıtlarını aç" bağlantısı çıkar.
 - Geometri için veritabanında PostGIS kurulu olmalıdır; değilse yalnız öznitelikler aktarılır. Yeni tablo için şemada CREATE, var olan tablo için INSERT yetkisi gerekir; yoksa ekran bunu söyler.
 
+## Sürüm yükseltme
+
+Menüde "Sürüm yükseltme". Debian / Ubuntu üstündeki PostgreSQL'i PostGIS'iyle birlikte daha yeni bir ana sürüme taşır. Bağlantındaki kullanıcı superuser olmalıdır.
+
+- **1 Sunucu**: PostgreSQL bağlantısı paket kurmaya yetmez, Linux sunucusuna da erişmek gerekir. SSH ile (yalnız anahtarla; parola sorulmaz) ya da bu bilgisayardaki Linux (WSL) seçilir. Sunucu ilk kez görülüyorsa anahtar parmak izi gösterilir ve onayın istenir. Bağlı olduğun veritabanı ile sunucudaki aynı değilse devam edilmez.
+- **2 Ön kontrol**: hiçbir şey değiştirmez. "Engel" varsa yükseltme başlamaz; "Uyarı" bilmen gerekeni söyler.
+- **3 Hedef sürüm**: listede yalnız şu ankinden yeni sürümler vardır. Liste her gün postgresql.org'dan ve sunucunun paket deposundan okunur; "Sürümleri şimdi kontrol et" hemen yeniler. Aynı ana sürümün içindeki küçük güncellemeler (14.24 → 14.25 gibi) bu ekrandan yapılmaz.
+- **Güncellemeyi incele**: varolan durumu, yapılacak güncellemeyi, gereken disk alanını ve kurulacak paketleri yan yana gösterir. PostGIS paketi seçilen sürümle açılmıyorsa bunu söyler ve başlatmaz. "Onayla ve başlat" deyince süreç başlar.
+- **Hazırlık (kesinti yok)**: tam yedek alınır, dosyaları doğrulanır, geçici bir kopyada açılarak denenir. Yeni sürüm boş bir porta (5444'ten başlayarak) kurulur. Prova açıksa bütün veri bir kez taşınıp karşılaştırılır; beklenen kesinti süresi de böyle ölçülür.
+- **Kesintiyi başlat**: ayrıca onay ister. Veritabanı herkese kapanır, veri taşınır, sonra her şey iki tarafta karşılaştırılır: şema, yetkiler, parolalar, ayarlar, sequence'ler, large object'ler, her tablonun satır sayısı ve içerik özeti, mekânsal sorgular. Açıklanamayan tek bir fark bile geçişi durdurur ve eski sunucu geri açılır.
+- **Geçişi onayla**: sunucu adını yazarak onaylarsın. Yeni sürüm eski portu alır. Önce yalnız bu uygulama bağlanıp her veritabanını dener; deneme geçerse sunucu herkese açılır, geçmezse eskiye dönülür. Geçişi giriş ekranından onayladıysan denemenin başlaması için giriş yap. Uygulamaların bağlantı ayarları değişmez.
+- **Kendiliğinden geri dönüş**: iş yarıda kalırsa, sunucu yeniden başlarsa ya da 60 dakika içinde geçiş onaylanmazsa eski sunucu geri açılır.
+- **Geri dön**: geçişten sonra da kullanılabilir. Geçişten sonra yazılanlar eski sürümde yoktur; önce dökümü alınır, yeri ekranda yazar. Uygulama yoksa sunucudaki `GERI-DONUS.txt` aynı işi elle anlatır.
+- Uygulamayı kapatabilirsin: iş sunucuda sürer. Yeniden açınca, veritabanı kapalıyken bile, durumu giriş ekranında görünür.
+- Eski sürüm, yedek ve dökümler silinmez. Yerleri sonuç ekranında yazar; artık gerek kalmadığında sunucu yöneticisi siler.
+- **Desteklenmeyenler** (ön kontrol durdurur): Docker / Kubernetes, Patroni gibi yüksek erişilebilirlik kurulumları, replikalar, abonelikler (subscription), tablespace, PostGIS 2, PostGIS topology verisi, PostgreSQL 12'den eski sürümler, Red Hat ailesi.
+
 Tapu tabloları (adı `tk_` ile başlayan) ve Netcad Dashboards tabloları (dashboard, charts, nd_… gibi; bu adlardan en az 5'ini barındıran şemadakiler) baştan gizlidir. Sol menüde veritabanı bilgisinin altındaki "Tablolara dahil et" grubundaki "Tapu" ve "Netcad Dashboards" kutularıyla her biri ayrı açılır; yanında kaç tablo olduğu yazar. Bağımlılık hesabı gizliyken de bu tabloları dikkate alır; sonuçta gizli tablolarda eşleşme varsa "Göster" ilgili grubu açar.
 
 Sağ üstteki "Çıktı al" yazdırır, PDF ya da Excel indirir (A4-A0). Excel'e ekranda görünen liste gider: katalog (aramaya uyan tablolar), indeksler (filtreye uyan satırlar), Pano'daki tablo istatistikleri, Bağımlılık sonucu (özet sayfası ve her tablo ayrı sayfa) ya da kayıt listesi. Kayıt listesinde yalnız ekrandaki sayfa değil, filtreye uyan bütün kayıtlar aynı sırayla ve hücreler kısaltılmadan yazılır (en çok 50.000 kayıt ya da 32 MB metin; fazlası varsa dosyadaki "Not" sayfası söyler).
@@ -46,6 +63,7 @@ Sağ üstteki "Çıktı al" yazdırır, PDF ya da Excel indirir (A4-A0). Excel'e
 - Bağlantılar hız için açık tutulur: boşta 5 dakika kalan kapanır; çıkışta ve yeniden bağlanırken hepsi kapanır.
 - İnceleme ekranlarındaki her sorgu READ ONLY işlemde çalışır. search_path sabittir, başka kullanıcının koyduğu tuzak fonksiyon çalışmaz.
 - Veritabanına yazan tek yer Veri aktarımıdır: yalnız seçtiğin tabloya, onayından sonra, tek işlemde. Dosyadaki değerler veri olarak gider, SQL olarak çalışmaz.
+- Sürüm yükseltme sunucuda yalnız uygulamanın içindeki sabit betiği çalıştırır; ekrandan komut yazılamaz. SSH'de parola kullanılmaz ve saklanmaz, sunucunun anahtarı onayladığından farklıysa bağlanılmaz. Parolalar günlükte görünmez, veri bu bilgisayardan geçmez.
 - Yalnız inceleme yapacaksan `postgres` yerine yalnız okuyan bir rol kullan (`pg_read_all_data`, `pg_monitor`); aktarım için hedef tabloya INSERT yetkisi olan bir rol yeter.
 
 ## Sınırlar

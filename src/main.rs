@@ -6,6 +6,7 @@ mod imp;
 mod impact;
 mod tools;
 mod window;
+mod yuk;
 
 use axum::{
     extract::{DefaultBodyLimit, State},
@@ -377,7 +378,8 @@ async fn index() -> R<Response> {
     let csp = format!(
         "default-src 'none'; script-src 'nonce-{n}'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
     );
-    let script = format!("<script nonce=\"{n}\">{}\n{}\n{}</script>", include_str!("app.js"), include_str!("import.js"), include_str!("aktar.js"));
+    let js = [include_str!("app.js"), include_str!("import.js"), include_str!("aktar.js"), include_str!("yukselt.js")].join("\n");
+    let script = format!("<script nonce=\"{n}\">{js}</script>");
     let html = include_str!("index.html").replacen("<!-- APP_SCRIPT -->", &script, 1);
     let head =
         [(header::CONTENT_TYPE, "text/html; charset=utf-8".to_string()), (header::CACHE_CONTROL, "no-store".into()), (header::CONTENT_SECURITY_POLICY, csp)];
@@ -411,6 +413,10 @@ fn router() -> Router {
         .route("/api/imp/check", post(imp::check))
         .route("/api/imp/run", post(imp::run))
         .route("/api/imp/cancel", post(imp::cancel))
+        .route("/api/yuk/yerel", post(yuk::yerel))
+        .route("/api/yuk/guven", post(yuk::guven))
+        .route("/api/yuk/komut", post(yuk::komut))
+        .route("/api/yuk/dene", post(yuk::dene))
         .layer(DefaultBodyLimit::max(128 << 20))
         .with_state(App::default())
 }

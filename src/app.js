@@ -8,8 +8,9 @@ const TABS={er:['Diyagram','Tabloya tıkla, sürükle, tekerlekle yaklaş.','M4 
   dict:['Tablo kataloğu','Tablo ya da kolon adıyla ara. Şemalara göre tablolar ve tahmini kayıt sayıları.','M5 4h12a2 2 0 012 2v14H7a2 2 0 01-2-2zM9 9h6M9 13h6'],
   idx:['İndeksler','İlişki kolonlarındaki indeksleri ve mekânsal kolonlardaki GIST indekslerini kontrol et.','M4 6h16M4 12h16M4 18h16'],
   dash:['Pano','Veritabanının durumu grafiklerle. Sayılar istatistik tablolarından gelir, kayıt okunmaz. Çubuğa tıklayınca katalog o tabloya göre filtrelenir.','M5 20V11M12 20V5M19 20v-6M3 20h18'],
-  aktar:['Veri aktarımı','CSV, Excel, Shapefile, GeoJSON ya da KML dosyasını bir tabloya aktar. Önce denenir, sonra tek işlemde yazılır.','M12 4v11M7 10l5 5 5-5M5 20h14']};
-const MENU=[['Veritabanı yapısı','dict','er','idx','dash'],['Kayıt analizi','imp'],['Veri','aktar']],LISTED=['er','imp'];
+  aktar:['Veri aktarımı','CSV, Excel, Shapefile, GeoJSON ya da KML dosyasını bir tabloya aktar. Önce denenir, sonra tek işlemde yazılır.','M12 4v11M7 10l5 5 5-5M5 20h14'],
+  yukselt:['Sürüm yükseltme','PostgreSQL ve PostGIS\'i aynı sunucuda yeni sürüme taşı. Yedek, birebir doğrulama ve geri dönüş dahil.','M12 20V9M7 13l5-5 5 5M5 4h14']};
+const MENU=[['Veritabanı yapısı','dict','er','idx','dash'],['Kayıt analizi','imp'],['Veri','aktar'],['Sunucu','yukselt']],LISTED=['er','imp'];
 // Kept on this computer in ayar.json (the window keeps no browser storage): last connections, diagram layouts, metadata links.
 let MEM={},memT=0;
 const memSave=()=>{clearTimeout(memT);memT=setTimeout(()=>fetch('/api/mem',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(MEM)}).catch(()=>{}),300)};
@@ -70,6 +71,7 @@ const tkText=s=>/(^|\.)"?tk_[^.]*$/i.test(s),tkN=x=>[...x].filter(o=>!vis(o)).le
 const loading=(t='Sayfa yükleniyor, lütfen bekleyin',sub='')=>`<div class="loading" role="status"><span class="spinner"></span><strong>${esc(t)}</strong>${sub?`<span class="dim">${esc(sub)}</span>`:''}</div>`;
 const tbl=(cols,rows)=>`<table><thead><tr>${cols.map(c=>`<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${rows.map(row=>`<tr>${row.map(value=>`<td><span class="cell-preview"${value?.length>28?` data-tip="${esc(value)}"`:''}>${value==null||value===''?'<span class="dim">–</span>':esc(value)}</span></td>`).join('')}</tr>`).join('')}</tbody></table>`;
 function login(){
+  yk=null;clearTimeout(ykT);
   $('#app').hidden=true;$('#login').hidden=false;const l=MEM.conn||{host:'localhost',port:5432,user:'postgres',db:'postgres',ssl:'prefer'},rec=(MEM.recent||[]).filter(r=>r&&r.host);
   $('#login').innerHTML=`<form><svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#246a70"/><g fill="none" stroke="#fff" stroke-width="3.5"><ellipse cx="32" cy="19" rx="15" ry="6"/><path d="M17 19v26c0 3.3 6.7 6 15 6s15-2.7 15-6V19M17 32c0 3.3 6.7 6 15 6s15-2.7 15-6"/></g></svg><h1>Veritabanına bağlan</h1><p class="sub">İnceleme ekranları yalnız okur. Veritabanına yalnız Veri aktarımı, sen onaylayınca yazar.</p>
   <div class="two"><label>Sunucu<input name="host" required value="${esc(l.host)}"></label><label>Port<input name="port" inputmode="numeric" pattern="[0-9]+" required value="${esc(l.port)}"></label></div>
@@ -79,8 +81,9 @@ function login(){
   const f=$('#login form'),b=$('#login .go'),er=$('#login .err');f.password.focus();
   f.onclick=e=>{const r=rec[e.target.closest('[data-r]')?.dataset.r];if(r){for(const k of['host','port','db','user'])f[k].value=r[k];l.ssl=r.ssl||'prefer';f.password.value='';f.password.focus()}};
   f.onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(f));d.port=+d.port;d.ssl=l.ssl||'prefer';b.disabled=true;b.textContent='Bağlanıyor…';er.hidden=true;
-    try{tok=sessionStorage.tok=(await api('connect',d)).token;delete d.password;MEM.conn=d;MEM.recent=[d,...rec.filter(r=>[r.host,r.port,r.user,r.db].join('|')!==[d.host,d.port,d.user,d.db].join('|'))].slice(0,6);memSave();await load()}
-    catch(x){er.textContent=x.message;er.hidden=false}finally{b.disabled=false;b.textContent='Bağlan'}}}
+    try{tok=sessionStorage.tok=(await api('connect',d)).token;delete d.password;MEM.conn=d;MEM.recent=[d,...rec.filter(r=>[r.host,r.port,r.user,r.db].join('|')!==[d.host,d.port,d.user,d.db].join('|'))].slice(0,6);memSave();await load();ykGirdi()}
+    catch(x){er.textContent=x.message;er.hidden=false}finally{b.disabled=false;b.textContent='Bağlan'}};
+  ykGiris()}
 let metadata={links:[],file:'',skipped:0};
 const diagramRelations=()=>S.fks.concat(metadata.links);
 function relationKey(f){
@@ -223,8 +226,8 @@ const hub=()=>VT().map(t=>[links(t.oid),t.oid]).sort((a,b)=>b[0]-a[0])[0]?.[1]||
 function info(){for(const g of Object.keys(GRP)){const n=S.tables.filter(t=>HID[t.oid]===g).length,c=$('#'+g);c.checked=grpOn(g);c.disabled=!n&&!c.checked;$(`#${g}n`).textContent=`(${nf(n)})`}$('#info').innerHTML=[`PG ${S.version.split(' ')[0]}`,S.size,`${nf(VT().length)} tablo`].map(x=>`<span>${esc(x)}</span>`).join(' · ')}
 function show(t){tab=t;
   $('#nav').innerHTML=MENU.map(([g,...k])=>`<b>${g}</b>`+k.map(x=>`<button data-t="${x}" class="${x===t?'on':''}"${x===t?' aria-current="page"':''} title="${TABS[x][0]}"><svg viewBox="0 0 24 24"><path d="${TABS[x][2]}"/></svg><span>${TABS[x][0]}</span></button>`).join('')).join('');
-  $('#ttl').textContent=TABS[t][0];$('#sub').textContent=$('#sub').title=TABS[t][1];$('#svg').hidden=$('#png').hidden=t!=='er';$('#xlsx').hidden=t==='er';$('#out').hidden=t==='aktar';closeChooser();$('#chooser').hidden=!LISTED.includes(t);if(LISTED.includes(t))chooserLabel();
-  ({er:erView,imp:impOpen,dict:dictView,idx:indexView,dash:dashView,aktar:aktarView})[t]()}
+  $('#ttl').textContent=TABS[t][0];$('#sub').textContent=$('#sub').title=TABS[t][1];$('#svg').hidden=$('#png').hidden=t!=='er';$('#xlsx').hidden=t==='er'||t==='yukselt';$('#out').hidden=t==='aktar';closeChooser();$('#chooser').hidden=!LISTED.includes(t);if(LISTED.includes(t))chooserLabel();
+  ({er:erView,imp:impOpen,dict:dictView,idx:indexView,dash:dashView,aktar:aktarView,yukselt:yukseltView})[t]()}
 function chooserLabel(){$('#choose').textContent=(tab==='er'&&er.hops===99?'Tüm tablolar':sel?tn(sel):'Tablo seç')+' ▾'}
 function closeChooser(){$('#list').hidden=true;$('#choose').setAttribute('aria-expanded','false')}
 $('#choose').onclick=()=>{if(!$('#list').hidden){closeChooser();return}$('#list').hidden=false;$('#choose').setAttribute('aria-expanded','true');$('#lq').value='';list();$('#lq').focus()};
