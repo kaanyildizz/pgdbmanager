@@ -132,7 +132,7 @@ const ykIslem = run(async a => {
     const ad = await ykYazdir('Port geçişi', `<p>Doğrulama temiz. PostgreSQL <b>${esc(d.yeni)}</b> şimdi <b>${esc(d.port)}</b> portuna alınacak; ${esc(d.eski)} kapalı ve olduğu gibi saklanacak.</p><p class="dim">Önce yalnız bu uygulama bağlanıp dener. Deneme başarısızsa eski sunucuya kendiliğinden dönülür.</p>`, d.sunucu, 'Geçişi yap');
     if (ad) await go('gecis', {ad}, 'Geçiş başlatılıyor…');
   } else if (a === 'geri') {
-    const ad = await ykYazdir('Eski sürüme dön', d.acildi ? `<p class="errline">Erişim ${esc(ykZaman(d.acildi))} zamanında açıldı. O andan sonra yazılan veriler eski sunucuda <b>yok</b>.</p><p>Dönmeden önce yeni sunucunun tam dökümü alınıp sunucuda saklanacak. Bu sürede veritabanı kapalı kalır.</p>` : `<p>Yeni sürüm durdurulacak ve PostgreSQL <b>${esc(d.eski)}</b> yeniden açılacak. Veri kaybı olmaz.</p>`, d.sunucu, 'Geri dön');
+    const ad = await ykYazdir('Eski sürüme dön', d.yarim || d.durum === 'eski_acilmadi' ? `<p>Yarım kalan geri dönüş sürdürülecek: yeni sürüm kapalı kalacak ve PostgreSQL <b>${esc(d.eski)}</b> yeniden açılacak.</p>` : d.acildi ? `<p class="errline">Erişim ${esc(ykZaman(d.acildi))} zamanında açıldı. O andan sonra yazılan veriler eski sunucuda <b>yok</b>.</p><p>Dönmeden önce yeni sunucunun tam dökümü alınıp sunucuda saklanacak. Bu sürede veritabanı kapalı kalır.</p>` : `<p>Yeni sürüm durdurulacak ve PostgreSQL <b>${esc(d.eski)}</b> yeniden açılacak. Veri kaybı olmaz.</p>`, d.sunucu, 'Geri dön');
     if (ad) await go('geri', {ad}, 'Eski sunucuya dönülüyor…');
   } else if (a === 'iptal') { if (await confirmBox('İşi iptal et', '<p>Canlı sisteme dokunulmadı. Alınan yedek ve kurulan paketler sunucuda kalır.</p>', 'İptal et')) await go('iptal', {}, 'İptal ediliyor…'); }
   else if (a === 'devam') await go('devam', {}, 'Kaldığı yerden sürdürülüyor…');
@@ -148,10 +148,11 @@ function ykIsHtml() {
   const adim = k => { const s = st[k], x = !s ? '' : s.hata ? 'x' : s.bit ? 'ok' : 'on'; return `<li class="${x}"><i>${x === 'ok' ? '✓' : x === 'x' ? '!' : ''}</i><span>${YK_ADIM[k]}</span><small>${s ? ykSure((s.bit || now) - s.bas) : ''}</small></li>`; };
   const kes = d.kesinti_basladi && !d.acildi && d.durum !== 'geri_alindi' ? now - d.kesinti_basladi : 0;
   const b = (a, t, c = '') => `<button type="button" class="${c}" data-y="${a}"${yk.work ? ' disabled' : ''}>${t}</button>`;
-  const geri = ['calisiyor', 'gecis_onayi', 'dis_test', 'tamam', 'eski_acilmadi'].includes(d.durum) && d.kesinti_basladi;
+  const geri = ['calisiyor', 'gecis_onayi', 'dis_test', 'tamam', 'eski_acilmadi'].includes(d.durum) && d.kesinti_basladi || d.yarim;
   return `<section class="card pad yk-is"><div class="verdict ${cls}">${esc(ad)}<small>PostgreSQL ${esc(d.eski)} → ${esc(d.yeni)} · ${esc(d.sunucu)}:${esc(d.port)} · başladı ${ykZaman(d.basladi)}${d.kim ? ' · ' + esc(d.kim) : ''}</small></div>
     ${yk.err ? `<p class="warnline">${esc(yk.err)}</p>` : ''}${d.hata && d.durum !== 'calisiyor' ? `<p class="errline">${esc(d.hata)}</p>` : ''}
     ${kes > 0 ? `<p class="warnline">Veritabanı şu an kapalı: <b>${ykSure(kes)}</b>${d.bekci ? ` · onay gelmezse ${ykSure(d.bekci - now)} sonra eski sunucu kendiliğinden açılır` : ''}</p>` : ''}
+    ${d.yarim ? '<p class="errline">Geri dönüş yarım kaldı ve şu an kimse sürdürmüyor. "Geri dön" ile kaldığı yerden bitir.</p>' : ''}
     ${d.durum === 'kesinti_onayi' ? `<p>Yedek alındı ve denendi, yeni sürüm hazır${d.tahmin ? `, prova temiz. Beklenen kesinti yaklaşık <b>${ykSure(d.tahmin)}</b>` : ''}. Canlı sistem çalışıyor. Uygun bir zamanda kesintiyi başlat.</p>` : ''}
     ${d.durum === 'tamam' ? `<p>Adres, port, kullanıcılar ve parolalar aynı. Kesinti ${ykSure(d.acildi - d.kesinti_basladi)} sürdü. Eski sürüm kapalı duruyor; yedek: <code>/var/lib/pgdbm-yukselt/${esc(j.is)}</code></p>` : ''}
     ${d.durum === 'dis_test' && !tok ? '<p class="warnline">Yeni sürüm açıldı, şimdilik yalnız yükseltmeyi başlatan kullanıcı bu bilgisayardan girebilir. Denemeyi bitirmek için yukarıdan o kullanıcıyla giriş yap.</p>' : ''}

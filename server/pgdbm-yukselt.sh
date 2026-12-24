@@ -698,13 +698,26 @@ geri_al() { # neden
   until y=$(sql e postgres -c 'select system_identifier from pg_control_system()' 2>/dev/null) && [ -n "$y" ] && [ "$y" = "${x:-$y}" ]; do s=$((s + 1)); [ "$s" -lt 60 ] || { yaz durum eski_acilmadi; yaz hata "Eski cluster açılamadı. Fiziksel yedek: $J/yedek/veri. Yol: $J/GERI-DONUS.txt"; log "Eski cluster açılamadı"; return 1; }; sleep 2; done
   acilis_kaldir; yaz bitti "$(date +%s)"; yaz durum geri_alindi; log "Eski sunucu $P portunda açık."
 }
+acik_mi() { case $(systemctl show -p ActiveState --value "$1.service") in active | activating | deactivating | reloading) ;; *) return 1 ;; esac; }
+geri_suruyor() { acik_mi "$BIRIM" || acik_mi "$BEKCI" || acik_mi "$(basename "$ACILIS" .service)"; }
+# neden [hata]: under systemd as well, so a dropped session or a killed process can not leave it half done (see bitti)
+geri_basla() {
+  yaz geri_neden "$1"; yaz geri_hata "${2:-}"
+  if kos geri_yap "$IS"; then while acik_mi "$BIRIM"; do sleep 0.2; done; else geri_al "$1"; fi
+  [ "$(oku durum)" = geri_alindi ] || son "$(oku hata)"
+}
+k_geri_yap() { yaz hata "$(oku geri_hata)"; geri_al "$(oku geri_neden)"; }
 k_geri() { # is, sunucu adı
-  is_ac "$1"; adi_dogru "$2"; case $(oku durum) in geri_alindi | geri_aliniyor) son "İş zaten geri alındı" ;; esac
+  is_ac "$1"; adi_dogru "$2"; local s; s=$(oku durum)
+  [ "$s" != geri_alindi ] || son "İş zaten geri alındı"
+  [ "$s" != geri_aliniyor ] || ! geri_suruyor || son "Eski sunucuya zaten dönülüyor"
   [ -d "/etc/postgresql/$V/$AD" ] || son "Eski cluster bu sunucuda yok"; baska_is_yok "$IS"
+  # begun before and not finished: go on from there; a dump taken then is kept, not taken again
+  case $s in geri_aliniyor | eski_acilmadi) geri_basla "yarım kalan geri dönüş sürdürülüyor"; return ;; esac
   # a job that is done can be taken back only while its own new cluster is still the one on the usual port
   [ -z "$(oku acildi)" ] || [ "$(pg_lsclusters -h | awk -v v="$YV" -v a="$AD" '$1==v && $2==a{print $3}')" = "$P" ] || son "Bu yükseltmeden sonra sunucu yeniden değişti; $P portunda artık $YV/$AD yok. Bu iş geri alınamaz."
-  if [ "$(oku durum)" = calisiyor ]; then yaz istek geri; systemctl stop "$BIRIM.service" || true; [ "$(oku durum)" = geri_alindi ] || geri_al "kullanıcı istedi"; return; fi
-  if [ -n "$(oku acildi)" ]; then kos geri_dok "$IS"; else geri_al "kullanıcı istedi"; fi
+  if [ "$s" = calisiyor ]; then yaz istek geri; systemctl stop "$BIRIM.service" || true; [ "$(oku durum)" = geri_alindi ] || geri_basla "kullanıcı istedi"; return; fi
+  if [ -n "$(oku acildi)" ]; then kos geri_dok "$IS"; else geri_basla "kullanıcı istedi"; fi
 }
 k_geri_dok() { # after access was open: first keep what was written to the new cluster since
   local d k=$J/gecis-sonrasi; YP=$P; yaz istek geri; log "Geçişten sonra yazılanlar dökülüyor"
@@ -716,24 +729,27 @@ k_geri_dok() { # after access was open: first keep what was written to the new c
 }
 # called by systemd whenever the job's process ends, however it ends
 k_bitti() {
-  is_ac "$1"; [ "$(oku durum)" = calisiyor ] || exit 0
+  is_ac "$1"
+  if [ "$(oku durum)" = geri_aliniyor ]; then log "Geri dönüş yarıda kesildi, sürdürülüyor"; x=$(oku geri_neden); geri_al "${x:-kullanıcı istedi}"; exit 0; fi
+  [ "$(oku durum)" = calisiyor ] || exit 0
   printf '%s\t%s\thata\t%s\n' "$(date +%s)" "$(oku adim)" "$(oku hata)" >>"$J/adimlar" || true
   [ -n "$(oku hata)" ] || yaz hata "$([ "$(oku istek)" = geri ] && echo 'Kullanıcı durdurdu' || echo 'İş beklenmedik biçimde kesildi')"
   deneme_kapat
   if [ -n "$(oku kesinti_basladi)" ] || [ -n "$(oku acildi)" ]; then geri_al "$(oku hata)"; else yaz bitti "$(date +%s)"; yaz durum hata; rm -f "$J/pay"; log "Durdu. Canlı sisteme dokunulmadı."; fi
 }
-k_bekci() { is_ac "$1"; case $(oku durum) in gecis_onayi) yaz hata "$GECIS_DK dakika içinde onay gelmedi" ;; dis_test) yaz hata "Uygulama $TEST_DK dakika içinde deneme sonucu göndermedi" ;; *) exit 0 ;; esac; geri_al "$(oku hata)"; }
+k_bekci() { is_ac "$1"; case $(oku durum) in gecis_onayi) yaz hata "$GECIS_DK dakika içinde onay gelmedi" ;; dis_test) yaz hata "Uygulama $TEST_DK dakika içinde deneme sonucu göndermedi" ;; *) exit 0 ;; esac; geri_basla "$(oku hata)" "$(oku hata)"; }
 k_acilis() { is_ac "$1"; case $(oku durum) in calisiyor | gecis_onayi | dis_test | geri_aliniyor) yaz hata "Sunucu yükseltme sırasında yeniden başladı"; geri_al "$(oku hata)" ;; *) acilis_kaldir ;; esac; }
 k_iptal() { # before the outage: just stop, nothing to undo on the live side
   is_ac "$1"; case $(oku durum) in kesinti_onayi) yaz bitti "$(date +%s)"; yaz durum iptal; rm -f "$J/pay"; pg_ctlcluster "$YV" "$AD" stop -m fast 2>/dev/null || true; log "İptal edildi." ;;
     calisiyor) [ -z "$(oku kesinti_basladi)" ] || son "Kesinti başladı; Geri Dön kullan"; yaz istek geri; systemctl stop "$BIRIM.service" ;; *) son "İptal edilecek iş yok" ;; esac
 }
-k_test_hatasi() { is_ac "$1"; [ "$(oku durum)" = dis_test ] || son "İş bu adımda değil"; yaz hata "Dışarıdan bağlantı denemesi başarısız"; geri_al "dışarıdan bağlantı denemesi başarısız"; }
+k_test_hatasi() { is_ac "$1"; [ "$(oku durum)" = dis_test ] || son "İş bu adımda değil"; geri_basla "dışarıdan bağlantı denemesi başarısız" "Dışarıdan bağlantı denemesi başarısız"; }
 
 # ---------------------------------------------------------------- reading
 k_durum() { # [is] [log satırından itibaren]
   local e f; if [ -n "${1:-}" ]; then is_ac "$1"; else e=$(ls -d "$KOK"/[0-9]*-[0-9]* 2>/dev/null | tail -1); [ -n "$e" ] || { echo "yok"; return; }; is_ac "$(basename "$e")"; fi
   echo "is${T}$IS"; for f in "$J"/d/*; do printf 'd\t%s\t%s\n' "$(basename "$f")" "$(cat "$f")"; done
+  if [ "$(oku durum)" = geri_aliniyor ] && ! geri_suruyor; then printf 'd\tyarim\t1\n'; fi
   printf 'd\tsimdi\t%s\n' "$(date +%s)"; sed 's/^/adim\t/' "$J/adimlar"; tail -n 300 "$J/log" | sed 's/^/log\t/'
 }
 k_rapor() { is_ac "$1"; cat "$J/rapor"; }
@@ -745,6 +761,6 @@ k_gecmis() {
 k=${1:-}; [ $# -eq 0 ] || shift
 case $k in
   bilgi | surumler | plan | baslat | devam | kesinti | gecis | ac | test_hatasi | geri | iptal | durum | rapor | gecmis | bitti | bekci | acilis) "k_$k" "$@" ;;
-  hazirla | tasi | gecir | geri_dok) is_ac "$1"; exec 2> >(gunluk); trap 'yakala $LINENO' ERR; SNAP=; "k_$k" ;;
+  hazirla | tasi | gecir | geri_dok | geri_yap) is_ac "$1"; exec 2> >(gunluk); trap 'yakala $LINENO' ERR; SNAP=; "k_$k" ;;
   *) son "Bilinmeyen komut" ;;
 esac

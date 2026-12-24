@@ -2,7 +2,7 @@
 # Tests server/pgdbm-yukselt.sh on a THROWAWAY Debian/Ubuntu with systemd (a WSL distribution will do).
 # Makes its own small clusters named "deneme" on port 5460 and leaves every other cluster alone.
 #   sudo bash tests/yukselt.sh hazirla            packages, cluster 14/deneme with tests/yukselt.sql
-#   sudo bash tests/yukselt.sh <senaryo>...       fark fark_durdurur kesinti_oldur geri_once disk_dolu servis_acilmaz test_hatasi sure_doldu acilis tam eski_is dokumsuz_geri kapali_db sifre
+#   sudo bash tests/yukselt.sh <senaryo>...       fark fark_durdurur kesinti_oldur geri_once disk_dolu servis_acilmaz test_hatasi sure_doldu acilis tam eski_is dokumsuz_geri geri_olur kapali_db sifre
 #   sudo bash tests/yukselt.sh hepsi              all of them, one after the other
 #   sudo bash tests/yukselt.sh temizle            removes the "deneme" clusters and their jobs
 set -uo pipefail
@@ -97,6 +97,14 @@ s_tam() {
   e -d 'Türkçe Örnek' -c 'insert into "ölçüm".bagli(yapi,tarih) values (1, date $$2030-01-01$$)'
   $Y geri "$IS" "$(hostname)"; bekle geri_alindi; eski_mi "geçişten sonra"; ol "geçişten sonra yazılan satır dökümde" "$(ls "$KOK/$IS/gecis-sonrasi" | grep -c .)" "$(($(e -c 'select count(*) from pg_database where datallowconn') + 1))"
 }
+s_geri_olur() { # the way back is itself killed halfway: before the switch, after it, and with nobody left to finish it
+  basla 0; $Y kesinti "$IS"; bekle "gecis_onayi geri_alindi"; $Y geri "$IS" "$(hostname)" & bekle geri_aliniyor; systemctl kill -s KILL pgdbm-yukselt-is.service; wait $!
+  ol "geçişten önce: ölüm günlükte" "$(grep -c 'yarıda kesildi' "$KOK/$IS/log")" 1; eski_mi "geçişten önce"
+  basla 0; bitir; $Y geri "$IS" "$(hostname)"; bekle geri_aliniyor; systemctl kill -s KILL pgdbm-yukselt-is.service; bekle geri_alindi
+  ol "geçişten sonra: ölüm günlükte" "$(grep -c 'yarıda kesildi' "$KOK/$IS/log")" 1; eski_mi "geçişten sonra"
+  local n; n=$(find "$KOK/$IS/gecis-sonrasi" -type f | wc -l); ol "döküm duruyor" "$([ "$n" -gt 4 ] && [ -n "$(d gecis_sonrasi)" ] && [ -z "$(d dokum_yok)" ] && echo evet)" evet
+  pg_ctlcluster $ESKI $AD stop; printf geri_aliniyor >"$KOK/$IS/d/durum"; ol "yarım iş söyleniyor" "$($Y durum "$IS" | grep -c '^d.yarim.1$')" 1
+  $Y geri "$IS" "$(hostname)"; eski_mi "elle sürdürüldü"; ol "döküm yine duruyor" "$(find "$KOK/$IS/gecis-sonrasi" -type f | wc -l)" "$n"; }
 s_kapali_db() { local t; e -c 'create database kapali allow_connections false'; t=$($Y bilgi $PORT); ol "kapalı veritabanı ön kontrolde durdurur" "$(grep -c "^bulgu.engel.Bağlantıya kapalı.*kapali" <<<"$t")" 1
   ol "engel varken iş başlamaz" "$($Y baslat $PORT "$(surum)" 0 "$(hex test)" "$(hex deneme_yonetici)" 127.0.0.1 2>&1 | grep -c '^Engel var: Bağlantıya kapalı')" 1; e -c 'drop database kapali'; }
 s_dokumsuz_geri() { # the dump of what came after the switch can not be written: go back all the same, and say so
@@ -105,6 +113,6 @@ s_dokumsuz_geri() { # the dump of what came after the switch can not be written:
 s_sifre() { ol "günlüklerde parola ya da özeti yok" "$(grep -raEl 'Deneme-1453|Çiğdem-1923|SCRAM-SHA-256\$[0-9]' "$KOK"/*/log "$KOK"/*/rapor "$KOK"/*/d "$KOK"/*/cikti 2>/dev/null; journalctl -u pgdbm-yukselt-is --no-pager 2>/dev/null | grep -aE 'Deneme-1453|SCRAM-SHA-256\$[0-9]')" ""; }
 
 for s in "$@"; do case $s in
-  hazirla) hazirla ;; temizle) temizle ;; hepsi) for x in fark fark_durdurur kesinti_oldur geri_once disk_dolu servis_acilmaz test_hatasi sure_doldu acilis tam eski_is dokumsuz_geri kapali_db sifre; do echo "== $x"; "s_$x"; sifirla; done ;;
+  hazirla) hazirla ;; temizle) temizle ;; hepsi) for x in fark fark_durdurur kesinti_oldur geri_once disk_dolu servis_acilmaz test_hatasi sure_doldu acilis tam eski_is dokumsuz_geri geri_olur kapali_db sifre; do echo "== $x"; "s_$x"; sifirla; done ;;
   *) echo "== $s"; "s_$s"; sifirla ;; esac; done
 [ $kotu = 0 ] && echo "SONUÇ: hepsi geçti" || { echo "SONUÇ: $kotu hata"; exit 1; }
