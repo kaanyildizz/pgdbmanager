@@ -50,7 +50,7 @@ Menüde "Sürüm yükseltme". Debian / Ubuntu üstündeki PostgreSQL'i PostGIS'i
 - **Geri dön**: geçişten sonra da kullanılabilir. Geçişten sonra yazılanlar eski sürümde yoktur; önce dökümü alınır, yeri ekranda yazar. Uygulama yoksa sunucudaki `GERI-DONUS.txt` aynı işi elle anlatır.
 - Uygulamayı kapatabilirsin: iş sunucuda sürer. Yeniden açınca, veritabanı kapalıyken bile, durumu giriş ekranında görünür. WSL'de iş bitene kadar bilgisayarı kapatma: kapanırsa iş kesilir ve WSL yeniden açılınca eski sunucu geri gelir.
 - Eski sürüm, yedek ve dökümler silinmez. Yerleri sonuç ekranında yazar; artık gerek kalmadığında sunucu yöneticisi siler.
-- **Desteklenmeyenler** (ön kontrol durdurur): Docker / Kubernetes, Patroni gibi yüksek erişilebilirlik kurulumları, replikalar, abonelikler (subscription), tablespace, PostGIS 2, PostGIS topology verisi, PostgreSQL 12'den eski sürümler, Red Hat ailesi.
+- **Desteklenmeyenler** (ön kontrol durdurur): Docker / Kubernetes, Patroni gibi yüksek erişilebilirlik kurulumları, replikalar, abonelikler (subscription), tablespace, PostGIS 2, PostGIS topology verisi, bağlantıya kapatılmış veritabanı, PostgreSQL 12'den eski sürümler, Red Hat ailesi.
 
 Tapu tabloları (adı `tk_` ile başlayan) ve Netcad Dashboards tabloları (dashboard, charts, nd_… gibi; bu adlardan en az 5'ini barındıran şemadakiler) baştan gizlidir. Sol menüde veritabanı bilgisinin altındaki "Tablolara dahil et" grubundaki "Tapu" ve "Netcad Dashboards" kutularıyla her biri ayrı açılır; yanında kaç tablo olduğu yazar. Bağımlılık hesabı gizliyken de bu tabloları dikkate alır; sonuçta gizli tablolarda eşleşme varsa "Göster" ilgili grubu açar.
 
