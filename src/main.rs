@@ -413,7 +413,7 @@ fn router() -> Router {
         .route("/api/imp/check", post(imp::check))
         .route("/api/imp/run", post(imp::run))
         .route("/api/imp/cancel", post(imp::cancel))
-        .route("/api/yuk/yerel", post(yuk::yerel))
+        .route("/api/yuk/kurulum", post(yuk::kurulum))
         .route("/api/yuk/guven", post(yuk::guven))
         .route("/api/yuk/komut", post(yuk::komut))
         .route("/api/yuk/dene", post(yuk::dene))

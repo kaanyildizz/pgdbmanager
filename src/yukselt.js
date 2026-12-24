@@ -3,18 +3,19 @@
    state every two seconds; closing and opening the app only means asking again.
    MEM.yuk[host:port] = {hedef, liste:{gun, satir, resmi}}   MEM.yukIs = {hedef, is, yer}: the job to go back to */
 let yk = null, ykT = 0;
-const newYk = () => ({hedef: null, wsl: null, betik: '', bilgi: null, liste: null, surum: '', prova: true, is: null, rapor: null, gecmis: null, work: '', err: '', kur: false, parmak: '', guven: null, dene: false});
+const newYk = () => ({hedef: null, betik: '', bilgi: null, liste: null, surum: '', prova: true, is: null, rapor: null, gecmis: null, work: '', err: '', kur: false, parmak: '', guven: null, dene: false});
+const ykHedef = h => h?.host !== undefined ? h : {host: MEM.conn?.host || '', port: 22, user: '', key: ''}; // ssh, nothing else
 const ykYer = () => { const l = MEM.conn || {}; return `${l.host}:${l.port}`; };
 const ykMem = () => (MEM.yuk ??= {})[ykYer()] ??= {};
 const ykBugun = () => new Date().toLocaleDateString('sv');
 // tab separated lines of the server script -> one object
 function ykOku(out) {
-  const r = {is: '', d: {}, kunye: {}, adim: [], log: [], bulgu: [], db: [], surum: [], resmi: '', engel: [], ortak: [], yeni: [], disk: null, port: '', fark: [], beklenen: [], ozet: [], isler: []};
+  const r = {is: '', d: {}, kunye: {}, adim: [], log: [], bulgu: [], db: [], surum: [], resmi: '', engel: [], ortak: [], yeni: [], disk: [], port: '', fark: [], beklenen: [], ozet: [], isler: []};
   for (const l of out.split('\n')) {
     const [k, ...v] = l.replace(/\r$/, '').split('\t');
     if (k === 'd') r.d[v[0]] = v.slice(1).join(' '); else if (k === 'kunye') r.kunye[v[0]] = v[1] || '';
     else if (k === 'is') { r.is = v[0]; if (v.length > 1) r.isler.push(v); } else if (k === 'log') r.log.push(v.join(' ')); else if (k === 'resmi' || k === 'port') r[k] = v[0];
-    else if (k === 'disk') r.disk = v.map(Number); else if (['engel', 'ortak', 'yeni'].includes(k)) r[k].push(v[0]); else if (Array.isArray(r[k])) r[k].push(v);
+    else if (['engel', 'ortak', 'yeni'].includes(k)) r[k].push(v[0]); else if (Array.isArray(r[k])) r[k].push(v);
   }
   return r;
 }
@@ -25,13 +26,25 @@ const ykKomut = async (komut, o = {}) => ykOku((await ykApi('komut', {hedef: yk.
 const ykAktif = s => ['calisiyor', 'kesinti_onayi', 'gecis_onayi', 'dis_test', 'geri_aliniyor'].includes(s);
 const ykSure = s => { s = Math.max(0, Math.round(s)); return s < 60 ? s + ' sn' : s < 3600 ? `${Math.floor(s / 60)} dk ${s % 60} sn` : `${Math.floor(s / 3600)} sa ${Math.floor(s % 3600 / 60)} dk`; };
 const ykZaman = t => t ? new Date(t * 1000).toLocaleString('tr-TR') : '–';
-const YK_ADIM = {onkontrol: 'Ön kontrol', yedek: 'Tam yedek', yedek_dogrula: 'Yedek dosyalarını doğrulama', yedek_ac: 'Yedeği geçici kopyada açma', paket: 'Yeni sürümü kurma', yeni: 'Yeni cluster', prova: 'Prova', durdur: 'Erişimi kapatma', dok: 'Verileri dökme', yukle: 'Yeni sürüme yükleme', analiz: 'İstatistikler', dogrula: 'Birebir doğrulama', gecis: 'Port geçişi'};
-const YK_DURUM = {calisiyor: ['update', 'Çalışıyor'], kesinti_onayi: ['block', 'Kesinti onayı bekliyor'], gecis_onayi: ['block', 'Geçiş onayı bekliyor'], dis_test: ['update', 'Dışarıdan deneniyor'], tamam: ['okb', 'Tamamlandı'], hata: ['delete', 'Durdu, canlı sisteme dokunulmadı'], iptal: ['off', 'İptal edildi'], geri_aliniyor: ['update', 'Eski sunucuya dönülüyor'], geri_alindi: ['off', 'Eski sunucu geri açıldı'], eski_acilmadi: ['delete', 'Eski sunucu açılamadı']};
+const YK_YEDEK = {onkontrol: 'Ön kontrol', yedek: 'Tam yedek', yedek_dogrula: 'Yedek dosyalarını doğrulama', yedek_ac: 'Yedeği geçici kopyada açma'};
+const YK_ADIM = {...YK_YEDEK, paket: 'Yeni sürümü kurma', yeni: 'Yeni cluster', prova: 'Prova', kapi: 'Son denetim', durdur: 'Erişimi kapatma', dok: 'Verileri dökme', yukle: 'Yeni sürüme yükleme', analiz: 'İstatistikler', dogrula: 'Birebir doğrulama', gecis: 'Port geçişi'};
+// same major, newer minor: the data stays where it is, only the packages change
+const YK_KUCUK = {...YK_YEDEK, eskipaket: 'Şimdiki paketleri saklama', kapi: 'Son denetim', guncelle: 'Yeni paketleri kurma', kdogrula: 'Yeni sürümle denetleme', gecis: 'Yeniden açma'};
+const ykKucuk = d => !!d.v && d.v === d.yv;
+const YK_DURUM = {calisiyor: ['update', 'Çalışıyor'], kesinti_onayi: ['block', 'Kesinti onayı bekliyor'], gecis_onayi: ['block', 'Geçiş onayı bekliyor'], dis_test: ['update', 'Dışarıdan deneniyor'], tamam: ['okb', 'Tamamlandı'], hata: ['delete', 'Yapılamadı, veritabanına dokunulmadı'], iptal: ['off', 'İptal edildi'], geri_aliniyor: ['update', 'İşlem öncesine dönülüyor'], geri_alindi: ['off', 'İşlem öncesine dönüldü'], eski_acilmadi: ['delete', 'Eski sunucu açılamadı']};
 
+// what went wrong and what is being done about it, in words; empty while nothing did
+const ykOlan = d => {
+  if (!d.hata || d.hata === 'Kullanıcı durdurdu' || d.durum === 'calisiyor') return '';
+  const n = d.hata.replace(/[\s.]+$/, '') + '.', v = `PostgreSQL ${d.eski}, ${d.port} portunda`;
+  return {geri_aliniyor: `İşlem yapılamıyor: ${n} Bu yüzden veritabanı kendiliğinden işlem öncesindeki hâline döndürülüyor. Bir şey yapman gerekmiyor.`,
+    geri_alindi: `İşlem yapılamadı: ${n} Veritabanı işlem öncesindeki hâline döndürüldü. ${v} açık, kullanıcılar eskisi gibi girebilir.`,
+    hata: `İşlem yapılamadı: ${n} Veritabanına dokunulmadı. ${v} çalışmaya devam ediyor.`}[d.durum] || n;
+};
 async function yukseltView() {
-  if (!yk) { yk = newYk(); const m = ykMem(); yk.hedef = m.hedef || {tur: 'ssh', host: MEM.conn?.host || '', port: 22, user: '', key: ''}; if (m.hedef) ykBaglan(); }
+  if (!yk) { yk = newYk(); const m = ykMem(); yk.hedef = ykHedef(m.hedef); if (yk.hedef === m.hedef) ykBaglan(); }
   const me = yk; ykDraw();
-  if (!me.wsl) { try { const y = await api('yuk/yerel'); if (yk !== me) return; me.wsl = y.wsl; me.betik = y.betik; if (tab === 'yukselt') ykDraw(); } catch { me.wsl = []; } }
+  if (!me.betik) me.betik = (await api('yuk/kurulum').catch(() => ({}))).betik || '';
 }
 // the server: pre-check, the running job if there is one, then the version list of today
 async function ykBaglan() {
@@ -74,8 +87,9 @@ async function ykYokla() {
     if (s !== old && ['gecis_onayi', 'tamam', 'hata', 'geri_alindi'].includes(s)) me.rapor = await ykKomut('rapor', {is: d.is});
     if (s === 'dis_test' && !me.dene && tok) ykDene();
     if (!ykAktif(s)) { delete MEM.yukIs; memSave(); } else if (MEM.yukIs?.is !== d.is) { MEM.yukIs = {hedef: me.hedef, is: d.is, yer: ykYer()}; memSave(); }
+    if (s !== old && tok && tab !== 'yukselt' && ykOlan(d.d)) msg(ykOlan(d.d), 1);// the user is looking at another page
     if (s === 'geri_alindi' && old !== s) { me.bilgi = me.liste = null; if (tok && !$('#app').hidden) refresh().catch(() => {}); }
-  } catch (e) { if (yk !== me) return; me.err = 'Sunucuya ulaşılamıyor, yeniden deneniyor. İş sunucuda sürüyor. ' + e.message; }
+  } catch (e) { if (yk !== me) return; me.err = 'Sunucuya ulaşılamıyor, yeniden deneniyor. İş sunucuda sürer; sunucu yeniden başlıyorsa kendiliğinden işlem öncesine döner. ' + e.message; }
   ykDraw(); if (ykAktif(me.is.d.durum)) ykIzle();
 }
 async function ykDene() {
@@ -83,7 +97,7 @@ async function ykDene() {
   try {
     const r = await ykApi('dene', {hedef: me.hedef, is: me.is.is}); if (yk !== me) return;
     if (r.tamam) { me.testler = r.dbs; msg('Yükseltme tamamlandı'); ykMem().liste = null; me.bilgi = null; me.liste = null; memSave(); refresh().catch(() => {}); }
-    else msg('Dışarıdan deneme başarısız, eski sunucu geri açıldı: ' + r.neden, 1);
+    else msg('İşlem yapılamadı: dışarıdan bağlantı denemesi başarısız. Veritabanı işlem öncesindeki hâline döndürüldü. ' + r.neden, 1);
   } catch (e) { msg(e.message, 1); } finally { me.dene = false; }
 }
 
@@ -106,13 +120,14 @@ const ykBaslat = run(async () => {
   const me = yk, s = me.liste?.satir.find(x => x[0] === me.surum), k = me.bilgi?.kunye; if (!s || me.work) return;
   me.work = 'Güncelleme planı hazırlanıyor…'; ykDraw(); let p;
   try { p = await ykKomut('plan', {surum: s[1]}); } finally { me.work = ''; ykDraw(); }
-  const boy = me.bilgi.db.reduce((a, x) => a + Number(x[1]), 0);
+  const kucuk = s[0].split('.')[0] === k.surum.split('.')[0], boy = me.bilgi.db.reduce((a, x) => a + Number(x[1]), 0);
   const html = `<div class="yk-iki"><div><h3>Varolan durum</h3>${ykSatir([['Sunucu', `${esc(k.sunucu)} · ${esc(k.dagitim)}`], ['PostgreSQL', `<b>${esc(k.surum)}</b> (${esc(k.cluster)}, port ${esc(k.port)})`], ['PostGIS', esc(k.postgis || 'yok')], ['Veritabanları', `${nf(me.bilgi.db.length)} · ${B(boy)}`]])}</div>
-    <div><h3>Yapılacak güncelleme</h3>${ykSatir([['PostgreSQL', `<b>${esc(s[0])}</b>`], ['PostGIS', esc(k.postgis ? s[2] : 'yok')], ['Kurulum yeri', `Aynı sunucu, geçici port ${esc(p.port)}; geçişten sonra ${esc(k.port)}`], ['Gereken alan', p.disk ? `${B(p.disk[0])} (boş: ${B(p.disk[1])})` : '?']])}</div></div>
+    <div><h3>Yapılacak güncelleme</h3>${ykSatir([['PostgreSQL', `<b>${esc(s[0])}</b>`], ['PostGIS', esc(!k.postgis ? 'yok' : kucuk ? `${k.postgis} (değişmez)` : s[2])], ['Kurulum yeri', kucuk ? `Aynı cluster, aynı veri, aynı port (${esc(k.port)}); yalnız paketler değişir` : `Aynı sunucu, geçici port ${esc(p.port)}; geçişten sonra ${esc(k.port)}`], ['Gereken alan', p.disk.map(x => `${B(Number(x[0]))} (boş: ${B(Number(x[1]))})${p.disk.length > 1 ? ` · <code>${esc(x[2])}</code>` : ''}`).join('<br>') || '?']])}</div></div>
     ${p.engel.map(x => `<p class="errline">${esc(x)}</p>`).join('')}
     ${p.ortak.length ? `<p class="warnline">Eski sürümle ortak kullanılan paketler de güncellenir: ${esc(p.ortak.join(', '))}</p>` : ''}
-    ${p.engel.length ? '' : `<details><summary>Kurulacak paketler (${p.yeni.length})</summary><p class="dim small">${p.yeni.map(esc).join('<br>')}</p></details>
-    <p>Onaylayınca tam yedek alınır, açılarak denenir, yeni sürüm yanına kurulur${me.prova ? ' ve prova yapılır' : ''}. <b>Bu aşamada kesinti olmaz.</b> Kesinti başlamadan ve port geçişinden önce ayrıca onayın istenir. Eski sürüm ve verisi silinmez.</p>`}`;
+    ${p.engel.length ? '' : `${p.yeni.length ? `<details><summary>Kurulacak paketler (${p.yeni.length})</summary><p class="dim small">${p.yeni.map(esc).join('<br>')}</p></details>` : '<p class="dim">Gereken paketler sunucuda zaten kurulu.</p>'}
+    <p>Onaylayınca tam yedek alınır ve açılarak denenir${kucuk ? ', şimdiki paketler geri dönüş için saklanır' : `, yeni sürüm yanına kurulur${me.prova ? ' ve prova yapılır' : ''}`}. <b>Bu aşamada kesinti olmaz.</b> Kesinti başlamadan ${kucuk ? '' : 've port geçişinden önce '}ayrıca onayın istenir.${kucuk ? '' : ' Eski sürüm ve verisi silinmez.'}</p>
+    <p class="dim">Herhangi bir adımda hata olursa, sunucu yeniden başlarsa ya da bu sırada sistem güncellemesi alırsa iş durur, nedeni burada yazar ve veritabanı kendiliğinden işlem öncesindeki hâline döner.</p>`}`;
   if (p.engel.some(x => /ile açılmıyor/.test(x))) { s[3] = 'postgis'; me.surum = ''; memSave(); ykDraw(); }// known until the list is read again
   if (p.engel.length) { await confirmBox('Bu güncelleme yapılamaz', html, 'Kapat'); return; }
   if (!await confirmBox(`PostgreSQL ${k.surum} → ${s[0]}`, html, 'Onayla ve başlat')) return;
@@ -127,14 +142,14 @@ const ykIslem = run(async a => {
   const go = async (komut, o, w) => { me.work = w; ykDraw(); try { await ykKomut(komut, {is: j.is, ...o}); } finally { me.work = ''; } ykYokla(); };
   if (a === 'kesinti') {
     const t = Number(d.tahmin);
-    if (await confirmBox('Kesinti başlıyor', `<p>Bütün bağlantılar kapatılacak ve veritabanı <b>geçiş bitene kadar kimseye açık olmayacak</b>.</p><p>${t ? `Provaya göre taşıma ve doğrulama yaklaşık <b>${ykSure(t)}</b> sürer. Sonra geçiş onayın beklenir; bekleme de kesintiye dahildir.` : 'Prova yapılmadığı için süre tahmini yok.'}</p><p class="dim">Bir hata olursa ya da 60 dakika içinde geçişi onaylamazsan eski sunucu kendiliğinden geri açılır.</p>`, 'Kesintiyi başlat')) await go('kesinti', {}, 'Kesinti başlatılıyor…');
+    if (await confirmBox('Kesinti başlıyor', ykKucuk(d) ? `<p>Bütün bağlantılar kapatılacak, hazır bekleyen paketler kurulacak ve aynı veritabanı PostgreSQL <b>${esc(d.yeni)}</b> ile yeniden açılacak. Kesinti, sunucunun kapanıp açılması ve paketin kurulması kadar sürer.</p><p class="dim">Bir hata olursa saklanan paketlerle ${esc(d.eski)} sürümüne kendiliğinden dönülür.</p>` : `<p>Bütün bağlantılar kapatılacak ve veritabanı <b>geçiş bitene kadar kimseye açık olmayacak</b>.</p><p>${t ? `Provaya göre taşıma ve doğrulama yaklaşık <b>${ykSure(t)}</b> sürer. Sonra geçiş onayın beklenir; bekleme de kesintiye dahildir.` : 'Prova yapılmadığı için süre tahmini yok.'}</p><p class="dim">Bir hata olursa ya da 60 dakika içinde geçişi onaylamazsan veritabanı kendiliğinden işlem öncesindeki hâline döner.</p>`, 'Kesintiyi başlat')) await go('kesinti', {}, 'Kesinti başlatılıyor…');
   } else if (a === 'gecis') {
     const ad = await ykYazdir('Port geçişi', `<p>Doğrulama temiz. PostgreSQL <b>${esc(d.yeni)}</b> şimdi <b>${esc(d.port)}</b> portuna alınacak; ${esc(d.eski)} kapalı ve olduğu gibi saklanacak.</p><p class="dim">Önce yalnız bu uygulama bağlanıp dener. Deneme başarısızsa eski sunucuya kendiliğinden dönülür.</p>`, d.sunucu, 'Geçişi yap');
     if (ad) await go('gecis', {ad}, 'Geçiş başlatılıyor…');
   } else if (a === 'geri') {
-    const ad = await ykYazdir('Eski sürüme dön', d.yarim || d.durum === 'eski_acilmadi' ? `<p>Yarım kalan geri dönüş sürdürülecek: yeni sürüm kapalı kalacak ve PostgreSQL <b>${esc(d.eski)}</b> yeniden açılacak.</p>` : d.acildi ? `<p class="errline">Erişim ${esc(ykZaman(d.acildi))} zamanında açıldı. O andan sonra yazılan veriler eski sunucuda <b>yok</b>.</p><p>Dönmeden önce yeni sunucunun tam dökümü alınıp sunucuda saklanacak. Bu sürede veritabanı kapalı kalır.</p>` : `<p>Yeni sürüm durdurulacak ve PostgreSQL <b>${esc(d.eski)}</b> yeniden açılacak. Veri kaybı olmaz.</p>`, d.sunucu, 'Geri dön');
+    const ad = await ykYazdir('Eski sürüme dön', d.yarim || d.durum === 'eski_acilmadi' ? `<p>Yarım kalan geri dönüş sürdürülecek: yeni sürüm kapalı kalacak ve PostgreSQL <b>${esc(d.eski)}</b> yeniden açılacak.</p>` : ykKucuk(d) ? `<p>Saklanan paketlerle PostgreSQL <b>${esc(d.eski)}</b> sürümüne dönülecek. Veriler aynı yerde durduğu için güncellemeden sonra yazılanlar da korunur. Bu sırada kısa bir kesinti olur.</p>` : d.acildi ? `<p class="errline">Erişim ${esc(ykZaman(d.acildi))} zamanında açıldı. O andan sonra yazılan veriler eski sunucuda <b>yok</b>.</p><p>Dönmeden önce yeni sunucunun tam dökümü alınıp sunucuda saklanacak. Bu sürede veritabanı kapalı kalır.</p>` : `<p>Yeni sürüm durdurulacak ve PostgreSQL <b>${esc(d.eski)}</b> yeniden açılacak. Veri kaybı olmaz.</p>`, d.sunucu, 'Geri dön');
     if (ad) await go('geri', {ad}, 'Eski sunucuya dönülüyor…');
-  } else if (a === 'iptal') { if (await confirmBox('İşi iptal et', '<p>Canlı sisteme dokunulmadı. Alınan yedek ve kurulan paketler sunucuda kalır.</p>', 'İptal et')) await go('iptal', {}, 'İptal ediliyor…'); }
+  } else if (a === 'iptal') { if (await confirmBox('İşi iptal et', '<p>Veritabanına dokunulmadı. Alınan yedek ve kurulan paketler sunucuda kalır.</p>', 'İptal et')) await go('iptal', {}, 'İptal ediliyor…'); }
   else if (a === 'devam') await go('devam', {}, 'Kaldığı yerden sürdürülüyor…');
   else if (a === 'gecmis') { me.gecmis = me.gecmis ? null : (await ykKomut('gecmis')).isler; ykDraw(); }
   else if (a === 'yeniden') ykBaglan();
@@ -144,18 +159,20 @@ const ykIslem = run(async a => {
 function ykIsHtml() {
   const j = yk.is, d = j.d, [cls, ad] = YK_DURUM[d.durum] || ['off', d.durum], now = Number(d.simdi), st = {};
   for (const [t, k, s, x] of j.adim) { st[k] ??= {}; if (s === 'basla') Object.assign(st[k], {bas: +t, bit: 0, hata: '', ad: x}); else Object.assign(st[k], {bit: +t, hata: s === 'hata' ? x || 'Durdu' : ''}); }
-  const list = Object.keys(YK_ADIM).filter(k => k !== 'prova' || d.prova === '1');
-  const adim = k => { const s = st[k], x = !s ? '' : s.hata ? 'x' : s.bit ? 'ok' : 'on'; return `<li class="${x}"><i>${x === 'ok' ? '✓' : x === 'x' ? '!' : ''}</i><span>${YK_ADIM[k]}</span><small>${s ? ykSure((s.bit || now) - s.bas) : ''}</small></li>`; };
-  const kes = d.kesinti_basladi && !d.acildi && d.durum !== 'geri_alindi' ? now - d.kesinti_basladi : 0;
+  const kucuk = ykKucuk(d), ADIM = kucuk ? YK_KUCUK : YK_ADIM, olan = ykOlan(d);
+  const list = Object.keys(ADIM).filter(k => k !== 'prova' || d.prova === '1');
+  const adim = k => { const s = st[k], x = !s ? '' : s.hata ? 'x' : s.bit ? 'ok' : 'on'; return `<li class="${x}"><i>${x === 'ok' ? '✓' : x === 'x' ? '!' : ''}</i><span>${ADIM[k]}</span><small>${s ? ykSure((s.bit || now) - s.bas) : ''}</small></li>`; };
+  const kes = d.kesinti_basladi && !d.acildi && d.durum !== 'geri_alindi' && !(kucuk && d.durum === 'dis_test') ? now - d.kesinti_basladi : 0;
   const b = (a, t, c = '') => `<button type="button" class="${c}" data-y="${a}"${yk.work ? ' disabled' : ''}>${t}</button>`;
   const geri = ['calisiyor', 'gecis_onayi', 'dis_test', 'tamam', 'eski_acilmadi'].includes(d.durum) && d.kesinti_basladi || d.yarim;
   return `<section class="card pad yk-is"><div class="verdict ${cls}">${esc(ad)}<small>PostgreSQL ${esc(d.eski)} → ${esc(d.yeni)} · ${esc(d.sunucu)}:${esc(d.port)} · başladı ${ykZaman(d.basladi)}${d.kim ? ' · ' + esc(d.kim) : ''}</small></div>
-    ${yk.err ? `<p class="warnline">${esc(yk.err)}</p>` : ''}${d.hata && d.durum !== 'calisiyor' ? `<p class="errline">${esc(d.hata)}</p>` : ''}
-    ${kes > 0 ? `<p class="warnline">Veritabanı şu an kapalı: <b>${ykSure(kes)}</b>${d.bekci ? ` · onay gelmezse ${ykSure(d.bekci - now)} sonra eski sunucu kendiliğinden açılır` : ''}</p>` : ''}
+    ${yk.err ? `<p class="warnline">${esc(yk.err)}</p>` : ''}${olan || d.hata && d.durum !== 'calisiyor' ? `<p class="errline" role="alert">${esc(olan || d.hata)}</p>` : ''}
+    ${['hata', 'geri_alindi', 'iptal'].includes(d.durum) ? `<p class="dim small">Sunucuda kalanlar: yedek ve günlük (<code>/var/lib/pgdbm-yukselt/${esc(j.is)}</code>${d.yedek_boyut ? ', ' + B(Number(d.yedek_boyut)) : ''})${!kucuk && st.paket?.bit && !st.paket.hata ? `, PostgreSQL ${esc(d.yeni)} paketleri (çalışmıyor)` : ''}.</p>` : ''}
+    ${kes > 0 ? `<p class="warnline">Veritabanı şu an kapalı: <b>${ykSure(kes)}</b>${d.bekci ? ` · onay gelmezse ${ykSure(d.bekci - now)} sonra işlem öncesine kendiliğinden dönülür` : ''}</p>` : ''}
     ${d.yarim ? '<p class="errline">Geri dönüş yarım kaldı ve şu an kimse sürdürmüyor. "Geri dön" ile kaldığı yerden bitir.</p>' : ''}
-    ${d.durum === 'kesinti_onayi' ? `<p>Yedek alındı ve denendi, yeni sürüm hazır${d.tahmin ? `, prova temiz. Beklenen kesinti yaklaşık <b>${ykSure(d.tahmin)}</b>` : ''}. Canlı sistem çalışıyor. Uygun bir zamanda kesintiyi başlat.</p>` : ''}
-    ${d.durum === 'tamam' ? `<p>Adres, port, kullanıcılar ve parolalar aynı. Kesinti ${ykSure(d.acildi - d.kesinti_basladi)} sürdü. Eski sürüm kapalı duruyor; yedek: <code>/var/lib/pgdbm-yukselt/${esc(j.is)}</code></p>` : ''}
-    ${d.durum === 'dis_test' && !tok ? '<p class="warnline">Yeni sürüm açıldı, şimdilik yalnız yükseltmeyi başlatan kullanıcı bu bilgisayardan girebilir. Denemeyi bitirmek için yukarıdan o kullanıcıyla giriş yap.</p>' : ''}
+    ${d.durum === 'kesinti_onayi' ? `<p>Yedek alındı ve denendi, yeni ${kucuk ? 'paketler' : 'sürüm'} hazır${d.tahmin ? `, prova temiz. Beklenen kesinti yaklaşık <b>${ykSure(d.tahmin)}</b>` : ''}. Canlı sistem çalışıyor. Uygun bir zamanda kesintiyi başlat.</p>` : ''}
+    ${d.durum === 'tamam' ? `<p>Adres, port, kullanıcılar ve parolalar aynı. Kesinti ${ykSure(d.acildi - d.kesinti_basladi)} sürdü. ${kucuk ? 'Önceki paketler ve yedek' : 'Eski sürüm kapalı duruyor; yedek'}: <code>/var/lib/pgdbm-yukselt/${esc(j.is)}</code></p>` : ''}
+    ${d.durum === 'dis_test' && !tok ? kucuk ? '<p class="warnline">Yeni sürüm açıldı. Denemeyi bitirmek için yukarıdan giriş yap.</p>' : '<p class="warnline">Yeni sürüm açıldı, şimdilik yalnız yükseltmeyi başlatan kullanıcı bu bilgisayardan girebilir. Denemeyi bitirmek için yukarıdan o kullanıcıyla giriş yap.</p>' : ''}
     ${d.gecis_sonrasi ? `<p class="warnline">Geçişten sonra yazılan verilerin dökümü sunucuda: <code>${esc(d.gecis_sonrasi)}</code></p>` : ''}
     ${d.dokum_yok ? `<p class="errline">Geçişten sonra yazılan verilerin dökümü alınamadı. Veriler silinmedi, yeni sürümün kapalı klasöründe duruyor: <code>${esc(d.dokum_yok)}</code></p>` : ''}
     <div class="bar">${d.durum === 'kesinti_onayi' ? b('kesinti', 'Kesintiyi başlat', 'go') + b('iptal', 'İptal et') : ''}${d.durum === 'gecis_onayi' ? b('gecis', 'Geçişi onayla', 'go') : ''}${geri ? b('geri', 'Geri dön') : d.durum === 'calisiyor' ? b('iptal', 'İptal et') : ''}${d.durum === 'hata' && !d.kesinti_basladi && tok ? b('devam', 'Kaldığı yerden devam et', 'go') : ''}${ykAktif(d.durum) || !tok ? '' : b('yeniden', 'Sunucuyu yeniden kontrol et')}<span class="sp"></span>${yk.work ? `<span class="dim">${esc(yk.work)}</span>` : ''}</div>
@@ -164,9 +181,9 @@ function ykIsHtml() {
 function ykRapor() {
   const r = yk.rapor, d = yk.is.d, t = (rows, h) => `<div class="scroll"><table><thead><tr>${h.map(x => `<th>${x}</th>`).join('')}</tr></thead><tbody>${rows.map(x => `<tr>${x.map(v => `<td>${esc(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
   return `<section class="card pad" id="doc"><h2>Doğrulama raporu</h2><p class="dim">PostgreSQL ${esc(d.eski)} → ${esc(d.yeni)} · ${esc(d.sunucu)}:${esc(d.port)} · ${ykZaman(d.basladi)}</p>
-    <div class="verdict ${r.fark.length ? 'delete' : 'okb'}">${r.fark.length ? `${nf(r.fark.length)} fark bulundu` : 'Birebir aynı'}<small>${r.fark.length ? 'Geçiş yapılamaz' : 'Şema, yetkiler, satır sayıları ve içerik özetleri iki sunucuda da aynı'}</small></div>
+    <div class="verdict ${r.fark.length ? 'delete' : 'okb'}">${r.fark.length ? `${nf(r.fark.length)} fark bulundu` : 'Birebir aynı'}<small>${r.fark.length ? 'Geçiş yapılamaz' : ykKucuk(d) ? 'Şema, yetkiler, roller ve ayarlar güncellemeden önceki gibi' : 'Şema, yetkiler, satır sayıları ve içerik özetleri iki sunucuda da aynı'}</small></div>
     ${r.fark.length ? '<h3>Farklar</h3>' + t(r.fark.slice(0, 500), ['Veritabanı', 'Tür', 'Nesne', 'Açıklama']) : ''}
-    <h3>Karşılaştırılanlar</h3>${t(r.ozet.map(x => [x[0], ...x.slice(1).map(nf)]), ['Veritabanı', 'Tablo', 'Satır', 'Sequence', 'Mekânsal sorgu'])}
+    <h3>Karşılaştırılanlar</h3>${t(r.ozet.map(x => [x[0], ...x.slice(1).map(v => v === '' ? '–' : nf(v))]), ['Veritabanı', 'Tablo', 'Satır', 'Sequence', 'Mekânsal sorgu'])}
     ${r.beklenen.length ? '<h3>Beklenen farklar</h3>' + t(r.beklenen, ['Veritabanı', 'Tür', 'Nesne', 'Neden']) : ''}</section>`;
 }
 function ykDraw() {
@@ -182,8 +199,7 @@ function ykKurHtml() {
   const fld = (n, i, t) => `<label class="fld"><span>${n}${t ? ' ' + q(t) : ''}</span>${i}</label>`, inp = (n, v, x = '') => `<input data-h="${n}" value="${esc(v ?? '')}" spellcheck="false" autocomplete="off"${x}>`;
   const sec = (n, t, body, note = '') => `<section class="card ia-sec"><h3><i>${n}</i>${t}${note ? `<small>${note}</small>` : ''}</h3>${body}</section>`;
   const sunucu = `<p class="dim">Paket kurmak ve servis yönetmek için PostgreSQL bağlantısı yetmez; veritabanının çalıştığı Linux sunucusuna da erişmek gerekir.</p>
-    <div class="seg" role="group" aria-label="Erişim"><button type="button" data-y="tur:ssh" class="${h.tur === 'ssh' ? 'on' : ''}">SSH ile sunucu</button><button type="button" data-y="tur:wsl" class="${h.tur === 'wsl' ? 'on' : ''}"${yk.wsl?.length ? '' : ' disabled'}>Bu bilgisayardaki Linux (WSL)</button></div>
-    <div class="ia-row">${h.tur === 'wsl' ? fld('Dağıtım', `<select data-h="ad">${opts((yk.wsl || []).map(x => [x, x]), h.ad)}</select>`) : fld('Sunucu', inp('host', h.host)) + fld('SSH portu', inp('port', h.port, ' inputmode="numeric"')) + fld('Linux kullanıcısı', inp('user', h.user)) + fld('Anahtar dosyası', inp('key', h.key, ' placeholder="boşsa varsayılan anahtar"'), 'Yalnız SSH anahtarıyla bağlanılır, parola sorulmaz. Dosyanın yolu saklanır, içeriği saklanmaz.')}
+    <div class="ia-row">${fld('Sunucu', inp('host', h.host)) + fld('SSH portu', inp('port', h.port, ' inputmode="numeric"')) + fld('Linux kullanıcısı', inp('user', h.user)) + fld('Anahtar dosyası', inp('key', h.key, ' placeholder="boşsa varsayılan anahtar"'), 'Yalnız SSH anahtarıyla bağlanılır, parola sorulmaz. Dosyanın yolu saklanır, içeriği saklanmaz.')}
     <button type="button" class="${b ? '' : 'go'}" data-y="baglan"${dis}>${b ? 'Yeniden kontrol et' : 'Bağlan ve kontrol et'}</button></div>
     ${yk.parmak ? `<div class="warnline">${yk.guven.degisti ? '<b>Sunucunun anahtarı değişmiş.</b> Sunucu yeniden kurulmuş olabilir ya da araya başka bir bilgisayar girmiş olabilir. Yöneticiyle doğrulamadan onaylama. Yeni' : 'Bu sunucuya ilk kez bağlanılıyor. Anahtar'} parmak izi: <code>${esc(yk.parmak)}</code><br>Sunucuda <code>ssh-keygen -lf /etc/ssh/ssh_host_${esc(yk.guven.tur)}_key.pub</code> komutunun gösterdiği değerle aynıysa onayla. <button type="button" data-y="guven">Aynı, güven</button></div>` : ''}
     ${yk.kur ? `<div class="warnline"><p>Sunucuda yükseltme betiği yok ya da eski. Yönetici bir kez kurmalı:</p><p>1. <button type="button" data-y="betik">Betiği kaydet</button> ve sunucuya kopyala.</p><p>2. Sunucuda çalıştır:</p><code>sudo install -o root -g root -m 755 pgdbm-yukselt.sh /usr/local/sbin/pgdbm-yukselt<br>echo '${esc(h.user)} ALL=(root) NOPASSWD: /usr/local/sbin/pgdbm-yukselt' | sudo install -m 440 /dev/stdin /etc/sudoers.d/pgdbm-yukselt</code></div>` : ''}
@@ -195,11 +211,13 @@ function ykKurHtml() {
       ${[...b.bulgu].sort((x, y) => sira.indexOf(x[0]) - sira.indexOf(y[0])).map(x => `<p><span class="tag ${YK_BULGU[x[0]][0]}">${YK_BULGU[x[0]][1]}</span> <b>${esc(x[1])}</b> <span class="dim">${esc(x[2])}</span></p>`).join('')}
       <details><summary>Veritabanları</summary><div class="scroll"><table><thead><tr><th>Ad</th><th class="num">Boyut</th><th>Kodlama</th><th>Sıralama</th><th class="num">Tablo</th><th class="num">Large object</th><th>Eklentiler</th></tr></thead><tbody>${b.db.map(x => `<tr><td>${esc(x[0])}</td><td class="num">${B(Number(x[1]))}</td><td>${esc(x[2])}</td><td>${esc(x[3])}</td><td class="num">${nf(x[4])}</td><td class="num">${nf(x[5])}</td><td>${esc(x[6])}</td></tr>`).join('')}</tbody></table></div></details>`, 'hiçbir şey değiştirmez');
     if (!eng) {
-      const son = v => { const o = l?.resmi.find(x => x.major === v.split('.')[0]); return !o ? '' : !o.destek ? ' · desteği bitti' : `${o.major}.${o.son}` === v ? ' · güncel' : ''; };
+      const son = v => { const o = l?.resmi.find(x => x.major === v.split('.')[0]); return !o ? '' : (`${o.major}.${o.son}` === v ? ' · stable' : '') + (o.destek ? '' : ' · desteği bitti'); };
+      const ana = v => v.split('.')[0], opt = x => `<option value="${esc(x[0])}"${x[0] === yk.surum ? ' selected' : ''}${x[3] ? ' disabled' : ''}>${esc(x[0])}${son(x[0])}${x[2] && k.postgis ? ' · PostGIS ' + esc(x[2]) : ''}${ana(x[0]) === ana(k.surum) ? ' · küçük güncelleme' : k.postgis && !x[3] && l.satir.find(y => ana(y[0]) === ana(x[0]))[0] !== x[0] ? ' · seçince denetlenir' : ''}${x[3] === 'postgis' ? ' · bu PostGIS ile açılmıyor' : x[3] ? ' · kurulamıyor' : ''}</option>`;
       const adlar = new Set(l?.satir.map(x => x[0])), eksik = (l?.resmi || []).filter(o => o.destek && +o.major >= +k.surum.split('.')[0] && `${o.major}.${o.son}` !== k.surum && !adlar.has(`${o.major}.${o.son}`));
-      out += sec(3, 'Hedef sürüm', !l ? `<p class="dim">${yk.work ? esc(yk.work) : 'Liste okunmadı.'}</p>` : !l.satir.length ? `<p>PostgreSQL ${esc(k.surum)} üzerinde kurulabilir bir sürüm yok.</p>` : `<div class="ia-row">${fld('Şu anki sürüm', `<input value="${esc(k.surum)}" disabled>`)}
-        ${fld('Yeni sürüm', `<select data-h="surum"><option value="">Seç…</option>${l.satir.map(x => `<option value="${esc(x[0])}"${x[0] === yk.surum ? ' selected' : ''}${x[3] ? ' disabled' : ''}>${esc(x[0])}${x[2] && k.postgis ? ' · PostGIS ' + esc(x[2]) : ''}${son(x[0])}${x[3] === 'kucuk' ? ' · aynı ana sürüm, henüz desteklenmiyor' : x[3] === 'postgis' ? ' · bu PostGIS ile açılmıyor' : x[3] ? ' · kurulamıyor' : ''}</option>`).join('')}</select>`, 'Şu ankinden yeni olan ve bu sunucuya kurulabilen sürümler. Seçince PostGIS paketinin o sürümle gerçekten açılıp açılmadığına da bakılır.')}
-        <label class="ck"><input type="checkbox" data-h="prova"${yk.prova ? ' checked' : ''}>Önce prova yap (önerilen) ${q('Canlı sistem açıkken taşıma ve doğrulama bir kez denenir. Uyumsuzluk varsa kesinti olmadan görülür, kesinti süresi de ölçülür.')}</label></div>
+      out += sec(3, 'Hedef sürüm', !l ? `<p class="dim">${yk.work ? esc(yk.work) : 'Liste okunmadı.'}</p>` : !l.satir.length ? `<p>PostgreSQL ${esc(k.surum)} üzerinde kurulabilir bir sürüm yok.</p>` : `<div class="ia-row">${fld('Şu anki sürüm', `<input value="${esc(k.surum + son(k.surum))}" disabled>`)}
+        ${fld('Yeni sürüm', `<select data-h="surum"><option value="">Seç…</option>${[...new Set(l.satir.map(x => ana(x[0])))].map(m => `<optgroup label="PostgreSQL ${esc(m)}">${l.satir.filter(x => ana(x[0]) === m).map(opt).join('')}</optgroup>`).join('')}</select>`, 'Şu ankinden yeni olan ve bu sunucuya kurulabilen sürümler. "stable": postgresql.org\'un o ana sürüm için yayınladığı en son kararlı sürüm. Seçince PostGIS paketinin o sürümle gerçekten açılıp açılmadığına da bakılır.')}
+        <label class="ck"${yk.surum && ana(yk.surum) === ana(k.surum) ? ' hidden' : ''}><input type="checkbox" data-h="prova"${yk.prova ? ' checked' : ''}>Önce prova yap (önerilen) ${q('Canlı sistem açıkken taşıma ve doğrulama bir kez denenir. Uyumsuzluk varsa kesinti olmadan görülür, kesinti süresi de ölçülür.')}</label></div>
+        ${l.resmi.length ? '' : '<p class="warnline">postgresql.org listesi okunamadı; hangi sürümün "stable" olduğu şimdilik gösterilemiyor.</p>'}
         ${eksik.map(o => `<p class="dim small">PostgreSQL ${esc(o.major)}.${esc(o.son)} postgresql.org'da yayınlandı, ama bu sunucunun paket deposunda henüz yok.</p>`).join('')}
         <div class="bar"><button type="button" class="go" data-y="baslat"${yk.surum && !yk.work ? '' : ' disabled'}>Güncellemeyi incele</button><button type="button" class="txt" data-y="liste"${dis}>Sürümleri şimdi kontrol et</button></div>`, l ? `postgresql.org ve apt.postgresql.org · bugün ${esc(l.saat || '')} okundu` : '');
     }
@@ -210,8 +228,7 @@ function ykKurHtml() {
 function ykTikla(e) {
   const a = e.target.closest('[data-y]')?.dataset.y; if (!a || !yk) return;
   const [n, v] = [a.split(':')[0], a.slice(a.indexOf(':') + 1)];
-  if (n === 'tur') { yk.hedef = v === 'wsl' ? {tur: 'wsl', ad: yk.wsl[0]} : {tur: 'ssh', host: MEM.conn?.host || '', port: 22, user: '', key: ''}; yk.bilgi = yk.liste = yk.is = yk.rapor = null; yk.err = yk.parmak = ''; yk.kur = false; ykDraw(); }
-  else if (n === 'baglan') ykBaglan(); else if (n === 'liste') ykListe(true); else if (n === 'baslat') ykBaslat();
+  if (n === 'baglan') ykBaglan(); else if (n === 'liste') ykListe(true); else if (n === 'baslat') ykBaslat();
   else if (n === 'betik') save(new Blob([yk.betik], {type: 'text/x-shellscript'}), 'pgdbm-yukselt.sh');
   else if (n === 'guven') run(async () => { await api('yuk/guven', {hedef: yk.hedef, parmak: yk.parmak}); ykBaglan(); })();
   else if (n === 'ac') run(async () => { yk.rapor = await ykKomut('rapor', {is: v}); yk.is = await ykKomut('durum', {is: v}); ykDraw(); })();
@@ -230,7 +247,7 @@ function ykGirdi() {// logged in: go on with the job of this server, forget the 
   if (MEM.yukIs.yer === ykYer()) $('[data-t=yukselt]').click(); else { yk = null; clearTimeout(ykT); }
 }
 function ykGiris() {
-  const j = MEM.yukIs; if (!j) return;
+  const j = MEM.yukIs; if (!j || ykHedef(j.hedef) !== j.hedef) return;
   const d = document.createElement('div'); d.id = 'yk-giris'; $('#login').append(d);
   yk = newYk(); yk.hedef = j.hedef; yk.is = {is: j.is, d: {durum: 'calisiyor'}, adim: [], log: []};
   d.onclick = ykTikla; d.innerHTML = loading('Süren yükseltme okunuyor…'); ykYokla();

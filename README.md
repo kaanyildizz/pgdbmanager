@@ -62,7 +62,7 @@ powershell -ExecutionPolicy Bypass -File tests\run.ps1 -Ekran    # ek olarak her
 | `tests/sec.mjs` | SQL injection, XSS, CSP, ağ kilidi; sayfalama, sıralama, üst kayıtlar, önbellek, Excel; gerçek silme ile tahmini karşılaştırır, geri alma betiğini dener |
 | `tests/sec2.mjs` | Salt okur rol, kilitli tablo, yazdırma, filtre, büyük diyagram baskısı |
 | `tests/imp.mjs`, `tests/fx/` | Veri aktarımı: her dosya türü ekrandan aktarılır, tablo psql ile geri okunur. Koordinat dönüşümü, Z, delikli alan, sıra düzeltme, çakışma, salt okur rol, zehirli adlar |
-| `tests/yukselt.sh`, `yukselt.sql` | Sürüm yükseltme betiği. `run.ps1` bunu koşmaz: systemd'li, tek kullanımlık bir Debian / Ubuntu ister (WSL olur). Kendi küçük kümesini 5460 portunda kurar; değiştirilen satır, silinen indeks, değişen yetki, öldürülen iş, dolan disk, açılmayan servis, yeniden başlayan sunucu ve geri dönüş denenir |
+| `tests/yukselt.sh`, `yukselt.sql` | Sürüm yükseltme betiği. `run.ps1` bunu koşmaz: systemd'li, tek kullanımlık bir Debian / Ubuntu ister. Kendi küçük kümelerini kurar, senaryoları yan yana şeritlerde koşar. `hepsi`: hedefte yapılan her tür değişiklik yakalanır; her adımda hata, her aşamada elektrik kesintisi, öldürülen iş, dolan disk, araya giren sistem güncellemesi denenir ve sonunda sunucu iş öncesiyle karşılaştırılır. `matris`: her kaynak sürümden her üst sürüme gidiş ve dönüş |
 | `tests/shot.mjs` | Ekran görüntüleri ve örnek PDF'ler |
 
 Her PR'dan önce `tests\run.ps1` geçmeli. GitHub Actions her push'ta biçim, clippy ve derlemeye bakar (arayüz testi orada koşmaz).
@@ -75,7 +75,7 @@ src/window.rs     Pencere (tao + wry/WebView2), PDF basımı
 src/impact.rs     Bağımlılık sorgusu: FK zinciri ve eşleşen kayıtlar
 src/tools.rs      Raporlar, yetim kayıt, geometri denetimi, yapı listesi
 src/imp.rs        Veri aktarımı: geçici tablo, kontrol, tek işlemde yazma, koordinat sistemi arama
-src/yuk.rs        Sürüm yükseltme: sunucuya bağlanma (ssh.exe ya da wsl.exe), izinli komut listesi, dışarıdan deneme
+src/yuk.rs        Sürüm yükseltme: sunucuya bağlanma (yalnız ssh.exe), izinli komut listesi, dışarıdan deneme
 src/*.sql         Katalog sorguları; reports.sql başlığı: -- @grup|başlık|not[|i]
 src/index.html    Pencere düzeni ve stiller
 src/app.js        Ekranlar, metadata okuma, diyagram ve kullanıcı işlemleri
@@ -98,7 +98,7 @@ Bu kurallar güvenlik için. Bozan değişiklik birleşmez.
 2. **Elle SQL girişi yok.** Ekrandan yalnız tablo OID'si, kolon adı ve değer gelir. Değerler parametre olarak bağlanır, adlar `quote_ident` ile yazılır. Aktarımda dosya satırları `COPY` ile veri olarak gider; tip adı sabit listeden seçilir.
 3. **CSP.** `main.rs`, `app.js`, `import.js`, `aktar.js` ve `yukselt.js` içeriğini sayfaya tek bir nonce ile ekler. Satır içi olay (`onclick="…"`) yazılmaz, resim yalnız `data:` olur, dışarıya istek çıkmaz.
 4. **Port yok.** Uygulama dinleyen soket açmaz.
-5. **Yükseltme eskiyi bozmaz.** Eski kümenin veri dizini silinmez, taşınmaz, üzerine yazılmaz; `pg_upgrade --link` / `--swap` kullanılmaz. Yedek açılıp denenmeden kurulum başlamaz. Açıklanamayan tek fark geçişi durdurur ve bunu geçmenin yolu yoktur. Parola günlüğe ve komut satırına yazılmaz.
+5. **Yükseltme eskiyi bozmaz.** Eski kümenin veri dizini silinmez, taşınmaz, üzerine yazılmaz; `pg_upgrade --link` / `--swap` kullanılmaz. Yedek açılıp denenmeden kurulum başlamaz. Açıklanamayan tek fark geçişi durdurur ve bunu geçmenin yolu yoktur. Hata nerede olursa olsun sunucu kendiliğinden işlem öncesindeki hâline döner; yeni bir adım ekleyen, `tests/yukselt.sh` içindeki adım listesine de ekler. Parola günlüğe ve komut satırına yazılmaz.
 6. Tapu ve Netcad Dashboards tabloları ekranda gizli olsa da bağımlılık hesabına girer.
 
 ## Birlikte çalışma

@@ -8,7 +8,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
-    io::{Read, Write},
+    io::Read,
     path::PathBuf,
     process::{Command, Stdio},
     time::{Duration, Instant},
@@ -23,12 +23,13 @@ fn ozet() -> String {
     Sha256::digest(betik().as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// Where the database server's own command line is reached.
+/// Where the database server's own command line is reached: ssh, nothing else.
 #[derive(Clone, Deserialize)]
-#[serde(tag = "tur", rename_all = "lowercase")]
-pub enum Hedef {
-    Ssh { host: String, port: u16, user: String, key: String },
-    Wsl { ad: String },
+pub struct Hedef {
+    host: String,
+    port: u16,
+    user: String,
+    key: String,
 }
 
 fn safe(s: &str, more: &str) -> bool {
@@ -45,14 +46,11 @@ fn hex(s: &str) -> String {
 }
 
 /// Runs a program without a console window; stops it when it takes too long.
-fn kos(mut c: Command, input: Option<String>, secs: u64) -> R<(i32, String, String)> {
+fn kos(mut c: Command, secs: u64) -> R<(i32, String, String)> {
     #[cfg(windows)]
     std::os::windows::process::CommandExt::creation_flags(&mut c, 0x0800_0000); // CREATE_NO_WINDOW
-    c.stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() }).stdout(Stdio::piped()).stderr(Stdio::piped());
+    c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut p = c.spawn().map_err(|e| format!("{} başlatılamadı: {e}", c.get_program().to_string_lossy()))?;
-    if let (Some(s), Some(mut w)) = (input, p.stdin.take()) {
-        std::thread::spawn(move || w.write_all(s.as_bytes()));
-    }
     let read = |r: Option<Box<dyn Read + Send>>| {
         std::thread::spawn(move || {
             let mut b = vec![];
@@ -75,7 +73,7 @@ fn kos(mut c: Command, input: Option<String>, secs: u64) -> R<(i32, String, Stri
     Ok((code, o.join().unwrap_or_default(), e.join().unwrap_or_default()))
 }
 
-fn ssh_base(host: &str, port: u16, user: &str, key: &str, check: &str, hosts: &std::path::Path) -> R<Command> {
+fn ssh_base(Hedef { host, port, user, key }: &Hedef, check: &str, hosts: &std::path::Path) -> R<Command> {
     if !safe(host, ".-:_") || !safe(user, "._-") {
         return Err("SSH adresi ya da kullanıcısı geçersiz".into());
     }
@@ -101,48 +99,15 @@ async fn cagir(h: &Hedef, args: Vec<String>, secs: u64) -> R<String> {
     }
     let h = h.clone();
     tokio::task::spawn_blocking(move || {
-        let prepare = || -> R<(Command, Option<String>)> {
-            match &h {
-                // this computer's own Linux: root needs no login, so nothing is installed for it
-                Hedef::Wsl { ad } => {
-                    if !safe(ad, "._-") {
-                        return Err("WSL dağıtımı geçersiz".into());
-                    }
-                    let mut c = Command::new(sys("wsl.exe"));
-                    c.env("WSL_UTF8", "1").args(["-d", ad, "-u", "root", "--exec", "/bin/bash", "-c"]);
-                    c.arg("f=$(mktemp /tmp/pgdbm.XXXXXX) && cat >$f && /bin/bash $f \"$@\" </dev/null; s=$?; rm -f $f; exit $s").arg("pgdbm").args(&args);
-                    Ok((c, Some(betik())))
-                }
-                Hedef::Ssh { host, port, user, key } => {
-                    let mut c = ssh_base(host, *port, user, key, "yes", &known())?;
-                    let a: Vec<String> = args.iter().map(|a| format!("'{a}'")).collect();
-                    // only the very script this app carries may run as root
-                    c.arg(format!("[ \"$(sha256sum {YOL} 2>/dev/null | cut -c1-64)\" = {} ] || exit 97; exec sudo -n {YOL} {}", ozet(), a.join(" ")));
-                    Ok((c, None))
-                }
-            }
-        };
-        let (c, input) = prepare()?;
-        let (mut code, mut out, mut err) = kos(c, input, secs)?;
-        // a negative code is wsl.exe itself failing, seen now and then on a busy machine; asking again is safe only for reading
-        if code < 0 && matches!(args[0].as_str(), "durum" | "rapor" | "gecmis" | "bilgi" | "surumler" | "plan") {
-            // its own text is the only trace of the reason, so it is kept
-            let line = format!("{} kod {code}: {} {}\n", args[0], out.trim(), err.trim());
-            let _ = std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(crate::window::data_dir().join("wsl-hata.txt"))
-                .and_then(|mut f| f.write_all(line.as_bytes()));
-            std::thread::sleep(Duration::from_millis(500));
-            let (c, input) = prepare()?;
-            (code, out, err) = kos(c, input, secs)?;
-        }
+        let mut c = ssh_base(&h, "yes", &known())?;
+        let a: Vec<String> = args.iter().map(|a| format!("'{a}'")).collect();
+        // only the very script this app carries may run as root
+        c.arg(format!("[ \"$(sha256sum {YOL} 2>/dev/null | cut -c1-64)\" = {} ] || exit 97; exec sudo -n {YOL} {}", ozet(), a.join(" ")));
+        let (code, out, err) = kos(c, secs)?;
         if code == 0 {
             return Ok(out);
         }
-        // wsl.exe writes its own errors to the normal output
-        let err = if code < 0 { format!("{err}\n{}", &out[out.floor_char_boundary(out.len().saturating_sub(400))..]) } else { err };
-        let err: Vec<&str> = err.lines().map(str::trim).filter(|l| !l.is_empty() && !l.contains("screen size is bogus")).collect();
+        let err: Vec<&str> = err.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
         Err(E(match code {
             97 => "BETIK_YOK".into(),
             255 if err.iter().any(|l| l.contains("Host key verification failed")) => "ANAHTAR_TANINMIYOR".into(),
@@ -165,35 +130,23 @@ async fn cagir(h: &Hedef, args: Vec<String>, secs: u64) -> R<String> {
     .map_err(|e| e.to_string())?
 }
 
-/// WSL stops a distribution seconds after its last session ends, whatever systemd still runs in it.
-/// This session waits for the job, not for this window, and ends by itself.
-fn uyanik(h: &Hedef) {
-    let Hedef::Wsl { ad } = h else { return };
-    let mut c = Command::new(sys("wsl.exe"));
-    c.args(["-d", ad, "-u", "root", "--exec", "/bin/bash", "-c"]);
-    c.arg("while grep -qsxE 'calisiyor|gecis_onayi|dis_test|geri_aliniyor' /var/lib/pgdbm-yukselt/*/d/durum; do sleep 5; done");
-    #[cfg(windows)]
-    std::os::windows::process::CommandExt::creation_flags(&mut c, 0x0800_0000); // CREATE_NO_WINDOW
-    let _ = c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
-}
-
 fn parmak(f: &std::path::Path) -> R<String> {
     let mut c = Command::new(sys("OpenSSH\\ssh-keygen.exe"));
     c.arg("-l").arg("-f").arg(f);
-    let (_, fp, _) = kos(c, None, 10)?;
+    let (_, fp, _) = kos(c, 10)?;
     Ok(fp.split(' ').nth(1).filter(|f| f.starts_with("SHA256:")).ok_or("Sunucu anahtarı okunamadı")?.to_string())
 }
 /// The server's line for known_hosts and the fingerprint of its key, to be shown to the user. Read with
 /// ssh.exe itself and no login: the ssh-keyscan.exe of Windows can not talk to newer servers.
 async fn anahtar(h: &Hedef) -> R<(String, String)> {
-    let Hedef::Ssh { host, port, user, .. } = h.clone() else { return Err("Yalnız SSH için".into()) };
+    let h = Hedef { key: String::new(), ..h.clone() }; // no login, so no key either
     tokio::task::spawn_blocking(move || {
         let f = known().with_extension("yeni");
         let _ = std::fs::remove_file(&f);
         std::fs::create_dir_all(crate::window::data_dir()).map_err(|e| e.to_string())?;
-        let mut c = ssh_base(&host, port, &user, "", "accept-new", &f)?;
+        let mut c = ssh_base(&h, "accept-new", &f)?;
         c.args(["-o", "PreferredAuthentications=none", "-o", "HashKnownHosts=no", "exit"]);
-        kos(c, None, 30)?;
+        kos(c, 30)?;
         let lines = std::fs::read_to_string(&f).unwrap_or_default();
         let l = lines.lines().next().ok_or(ULASILMAZ)?.to_string();
         let fp = parmak(&f);
@@ -228,17 +181,10 @@ pub async fn guven(State(app): State<App>, h: HeaderMap, Json(g): Json<Guven>) -
     Ok(Json(json!({"tamam": true})))
 }
 
-/// Linux distributions of this computer, and the script with its place for the server's admin.
-pub async fn yerel(State(app): State<App>, h: HeaderMap, Json(_): Json<Value>) -> R<Json<Value>> {
+/// The script and its place, for the server's admin.
+pub async fn kurulum(State(app): State<App>, h: HeaderMap, Json(_): Json<Value>) -> R<Json<Value>> {
     who(&app, &h)?;
-    let wsl = tokio::task::spawn_blocking(|| {
-        let mut c = Command::new(sys("wsl.exe"));
-        c.env("WSL_UTF8", "1").args(["-l", "-q"]);
-        kos(c, None, 10).map(|x| x.1).unwrap_or_default()
-    });
-    let wsl = wsl.await.unwrap_or_default();
-    let wsl: Vec<&str> = wsl.lines().map(str::trim).filter(|d| safe(d, "._-") && !d.starts_with("docker-desktop")).collect();
-    Ok(Json(json!({"wsl": wsl, "betik": betik(), "yol": YOL})))
+    Ok(Json(json!({"betik": betik(), "yol": YOL})))
 }
 
 /// What the logged in connection says about itself: superuser, which cluster, seen from which address.
@@ -301,20 +247,13 @@ pub async fn komut(State(app): State<App>, h: HeaderMap, Json(k): Json<Komut>) -
                     return Err("Bağlı olduğun veritabanı ile seçtiğin sunucu aynı cluster değil ya da yönetici değilsin.".into());
                 }
                 let env = |n: &str| std::env::var(n).unwrap_or_default();
-                let far = match &k.hedef {
-                    Hedef::Ssh { user, .. } => user.as_str(),
-                    Hedef::Wsl { .. } => "root",
-                };
-                let who = format!("{} (Windows), {far} (Linux), {} (PostgreSQL)", env("USERNAME"), c.user);
+                let who = format!("{} (Windows), {} (Linux), {} (PostgreSQL)", env("USERNAME"), k.hedef.user, c.user);
                 out = cagir(&k.hedef, a(&["baslat", &port, &k.surum, if k.prova { "1" } else { "0" }, &hex(&who), &hex(&c.user), &ip]), 180).await?;
             }
             out
         }
         _ => return Err("Bilinmeyen komut".into()),
     };
-    if matches!(k.komut.as_str(), "baslat" | "devam" | "kesinti" | "gecis" | "geri") {
-        uyanik(&k.hedef);
-    }
     if matches!(k.komut.as_str(), "geri" | "kesinti" | "gecis") {
         forget(); // kept connections point at a cluster that goes away
     }
