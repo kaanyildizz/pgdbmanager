@@ -2,13 +2,14 @@
 # Tests server/pgdbm-yukselt.sh on a THROWAWAY Debian/Ubuntu with systemd (a WSL distribution will do).
 # Makes its own small clusters named "deneme" on port 5460 and leaves every other cluster alone.
 #   sudo bash tests/yukselt.sh hazirla            packages, cluster 14/deneme with tests/yukselt.sql
-#   sudo bash tests/yukselt.sh <senaryo>...       fark kesinti_oldur geri_once disk_dolu servis_acilmaz test_hatasi sure_doldu acilis tam dokumsuz_geri kapali_db sifre
+#   sudo bash tests/yukselt.sh <senaryo>...       fark fark_durdurur kesinti_oldur geri_once disk_dolu servis_acilmaz test_hatasi sure_doldu acilis tam eski_is dokumsuz_geri kapali_db sifre
 #   sudo bash tests/yukselt.sh hepsi              all of them, one after the other
 #   sudo bash tests/yukselt.sh temizle            removes the "deneme" clusters and their jobs
 set -uo pipefail
 export LC_ALL=C.UTF-8
 YER=$(cd "$(dirname "$0")/.." && pwd); ESKI=14 PORT=5460 AD=deneme KOK=/var/lib/pgdbm-yukselt; HEDEF=${HEDEF:-18}
 D=/tmp/pgdbm-deneme; mkdir -p $D; chmod 755 $D; tr -d '\r' <"$YER/server/pgdbm-yukselt.sh" >$D/y.sh; Y="bash $D/y.sh"
+printf '127.0.0.1:*:*:deneme_yonetici:Deneme-1453\n' >$D/pgpass; chmod 600 $D/pgpass # /tmp is empty again after a restart
 cd /; kotu=0
 P() { runuser -u postgres -- psql -XqAt "$@"; }
 e() { P -p $PORT "$@"; }                       # whoever is on the usual port
@@ -23,18 +24,18 @@ basla() { # 0|1 prova -> waits until the outage may start
 }
 eski_mi() { ol "$1: iş geri alındı" "$(d durum)" geri_alindi; ol "$1: $PORT portunda eski sürüm açık" "$(e -c 'show server_version' | cut -d. -f1)" $ESKI; ol "$1: eski kurallarla dışarıdan girilir" "$(istemci -c 'select 1')" 1
   ol "$1: veri yerinde" "$(e -d 'Türkçe Örnek' -c 'select count(*) from "ölçüm"."Yapı"')" 20000; ol "$1: açılışta geri alma birimi kalmadı" "$(ls /etc/systemd/system/pgdbm-yukselt-acilis.service 2>/dev/null)" ""; }
-istemci() { PGPASSFILE=$D/pgpass psql -XqAt -h 127.0.0.1 -p $PORT -U deneme_yonetici -d postgres "$@" 2>&1; } # like any client: address, port, user, password
+istemci() { PGPASSFILE=$D/pgpass psql -wXqAt -h 127.0.0.1 -p $PORT -U deneme_yonetici -d postgres "$@" 2>&1; } # like any client: address, port, user, password
 
 hazirla() {
   pg_lsclusters -h | awk '{print $1,$2}' | grep -qx "$ESKI $AD" || { pg_createcluster $ESKI $AD -p $PORT --locale tr_TR.UTF-8 >/dev/null; pg_ctlcluster $ESKI $AD start; }
   tr -d '\r' <"$YER/tests/yukselt.sql" >$D/veri.sql; chmod 644 $D/veri.sql; P -p $PORT -d postgres -f $D/veri.sql >$D/veri.log 2>&1 || { tail -3 $D/veri.log; exit 1; }
-  printf '127.0.0.1:*:*:deneme_yonetici:Deneme-1453\n' >$D/pgpass; chmod 600 $D/pgpass; ol "istemci bağlanıyor" "$(istemci -c 'select 1')" 1
+  ol "istemci bağlanıyor" "$(istemci -c 'select 1')" 1
 }
 sifirla() { # the target of the scenario before is ours and may go; the old cluster stays as it is
   [ ! -d /etc/postgresql/$HEDEF/$AD ] || pg_dropcluster --stop $HEDEF $AD
 }
 temizle() {
-  local j; for j in $HEDEF $ESKI; do [ ! -d /etc/postgresql/$j/$AD ] || pg_dropcluster --stop $j $AD; done
+  local j; for j in $HEDEF 17 $ESKI; do [ ! -d /etc/postgresql/$j/$AD ] || pg_dropcluster --stop $j $AD; done
   for j in "$KOK"/2*; do [ "$(cat "$j/d/ad" 2>/dev/null)" != $AD ] || rm -rf "$j"; done; rm -rf $D
 }
 
@@ -59,6 +60,16 @@ s_fark() {
     ol "geri alınınca yine fark yok" "$(bak)" 0; exit $kotu
   ); kotu=$((kotu + $?)); $Y iptal "$IS" >/dev/null; ol "iptal: canlı sistem açık" "$(d durum) $(e -c 'select 1')" "iptal 1"
 }
+s_fark_durdurur() { # the same through the real steps: one row changes on the target during the outage
+  basla 0; sed -i 's/^a_dogrula() {$/&\n  sql y "Türkçe Örnek" -c "update \\"ölçüm\\".bagli set tarih=tarih+1 where id=7"/' "$KOK/$IS/betik"; ol "betik bozuldu" "$(grep -c 'tarih=tarih+1' "$KOK/$IS/betik")" 1
+  $Y kesinti "$IS"; bekle "gecis_onayi geri_alindi"; ol "neden yazıldı" "$(d hata | grep -c 'fark buldu')" 1; ol "raporda yalnız o tablo var" "$(grep '^fark' "$KOK/$IS/rapor" | cut -f4)" '"ölçüm".bagli'
+  ol "geçiş artık istenemez" "$($Y gecis "$IS" "$(hostname)" 2>&1)" "İş bu adımda değil"; eski_mi "fark bulundu"; }
+bitir() { $Y kesinti "$IS"; bekle "gecis_onayi geri_alindi"; $Y gecis "$IS" "$(hostname)"; bekle "dis_test geri_alindi"; $Y ac "$IS"; ol "$ESKI üstünden $HEDEF açık" "$(d durum) $(istemci -c 'show server_version' | cut -d. -f1)" "tamam $HEDEF"; }
+s_eski_is() { # 14 -> 17 -> 18: the first job can not be taken back while the second one stands
+  local ilk iki; local HEDEF=17; basla 0; bitir; ilk=$IS; HEDEF=18; basla 0; bitir; iki=$IS
+  ol "eski iş geri alınamaz" "$($Y geri "$ilk" "$(hostname)" 2>&1 | grep -c 'yeniden değişti')" 1; IS=$ilk; ol "eski işe ve sunucuya dokunulmadı" "$(d durum) $(istemci -c 'show server_version' | cut -d. -f1)" "tamam 18"
+  IS=$iki; $Y geri "$IS" "$(hostname)"; bekle geri_alindi; ol "önce yenisi geri alınır" "$(d durum) $(istemci -c 'show server_version' | cut -d. -f1)" "geri_alindi 17"
+  IS=$ilk; $Y geri "$IS" "$(hostname)"; bekle geri_alindi; eski_mi "sonra eskisi"; pg_dropcluster --stop 17 $AD; }
 s_kesinti_oldur() { basla 0; $Y kesinti "$IS"; until [[ "$(d adim)" =~ ^(yukle|analiz|dogrula)$ ]]; do sleep 0.05; done; echo "  öldürülen adım: $(d adim)"
   ol "kesintide dışarıdan girilemez" "$(istemci -c 'select 1' | grep -c refused)" 1; systemctl kill -s KILL pgdbm-yukselt-is; bekle geri_alindi; eski_mi "iş öldürüldü"; }
 s_geri_once() { basla 0; $Y kesinti "$IS"; bekle "gecis_onayi geri_alindi"; ol "yanlış sunucu adıyla geri dönüş yok" "$($Y geri "$IS" baska 2>&1)" "Sunucu adı eşleşmiyor"; $Y geri "$IS" "$(hostname)"; bekle geri_alindi; eski_mi "geçişten önce"; }
@@ -94,6 +105,6 @@ s_dokumsuz_geri() { # the dump of what came after the switch can not be written:
 s_sifre() { ol "günlüklerde parola ya da özeti yok" "$(grep -raEl 'Deneme-1453|Çiğdem-1923|SCRAM-SHA-256\$[0-9]' "$KOK"/*/log "$KOK"/*/rapor "$KOK"/*/d "$KOK"/*/cikti 2>/dev/null; journalctl -u pgdbm-yukselt-is --no-pager 2>/dev/null | grep -aE 'Deneme-1453|SCRAM-SHA-256\$[0-9]')" ""; }
 
 for s in "$@"; do case $s in
-  hazirla) hazirla ;; temizle) temizle ;; hepsi) for x in fark kesinti_oldur geri_once disk_dolu servis_acilmaz test_hatasi sure_doldu acilis tam dokumsuz_geri kapali_db sifre; do echo "== $x"; "s_$x"; sifirla; done ;;
+  hazirla) hazirla ;; temizle) temizle ;; hepsi) for x in fark fark_durdurur kesinti_oldur geri_once disk_dolu servis_acilmaz test_hatasi sure_doldu acilis tam eski_is dokumsuz_geri kapali_db sifre; do echo "== $x"; "s_$x"; sifirla; done ;;
   *) echo "== $s"; "s_$s"; sifirla ;; esac; done
 [ $kotu = 0 ] && echo "SONUÇ: hepsi geçti" || { echo "SONUÇ: $kotu hata"; exit 1; }

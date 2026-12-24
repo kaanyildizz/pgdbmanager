@@ -73,7 +73,7 @@ const tbl=(cols,rows)=>`<table><thead><tr>${cols.map(c=>`<th>${esc(c)}</th>`).jo
 function login(){
   yk=null;clearTimeout(ykT);
   $('#app').hidden=true;$('#login').hidden=false;const l=MEM.conn||{host:'localhost',port:5432,user:'postgres',db:'postgres',ssl:'prefer'},rec=(MEM.recent||[]).filter(r=>r&&r.host);
-  $('#login').innerHTML=`<form><svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#246a70"/><g fill="none" stroke="#fff" stroke-width="3.5"><ellipse cx="32" cy="19" rx="15" ry="6"/><path d="M17 19v26c0 3.3 6.7 6 15 6s15-2.7 15-6V19M17 32c0 3.3 6.7 6 15 6s15-2.7 15-6"/></g></svg><h1>Veritabanına bağlan</h1><p class="sub">İnceleme ekranları yalnız okur. Veritabanına yalnız Veri aktarımı, sen onaylayınca yazar.</p>
+  $('#login').innerHTML=`<form><svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#246a70"/><g fill="none" stroke="#fff" stroke-width="3.5"><ellipse cx="32" cy="19" rx="15" ry="6"/><path d="M17 19v26c0 3.3 6.7 6 15 6s15-2.7 15-6V19M17 32c0 3.3 6.7 6 15 6s15-2.7 15-6"/></g></svg><h1>Veritabanına bağlan</h1><p class="sub">İnceleme ekranları yalnız okur. Veritabanına yalnız Veri aktarımı, sen onaylayınca yazar. Sürüm yükseltme her kritik adımı ayrıca sorar.</p>
   <div class="two"><label>Sunucu<input name="host" required value="${esc(l.host)}"></label><label>Port<input name="port" inputmode="numeric" pattern="[0-9]+" required value="${esc(l.port)}"></label></div>
   <label>Veritabanı<input name="db" required value="${esc(l.db)}"></label><label>Kullanıcı<input name="user" required value="${esc(l.user)}"></label>
   <label>Parola<input name="password" type="password" autocomplete="off"></label>

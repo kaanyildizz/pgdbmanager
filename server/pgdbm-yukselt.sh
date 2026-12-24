@@ -271,6 +271,11 @@ k_plan() {
 # a cluster left by an unfinished job of ours may be made again; one that ever went live may not
 hedef_bosalt_mi() { local i; i=$(cat "/etc/postgresql/$1/$AD/pgdbm-yukselt" 2>/dev/null) && [ -d "$KOK/$i" ] && [ ! -e "$KOK/$i/d/acildi" ]; }
 
+baska_is_yok() { # [is]: no other job may be on its way
+  local e; for e in "$KOK"/*/d/durum; do [ "$e" != "$KOK/${1:-}/d/durum" ] || continue
+    case $(cat "$e" 2>/dev/null) in calisiyor | kesinti_onayi | gecis_onayi | dis_test | geri_aliniyor) son "Bu sunucuda bitmemiş bir yükseltme var" ;; esac; done
+}
+
 # ---------------------------------------------------------------- start
 k_baslat() { # port, paket sürümü, prova 0|1, kim (hex), test rolü (hex), test adresi
   local port=$1 t=$2 prova=$3 kim rol ip=$6 e
@@ -278,7 +283,7 @@ k_baslat() { # port, paket sürümü, prova 0|1, kim (hex), test rolü (hex), te
   kim=$(printf "$(sed 's/../\\x&/g' <<<"$4")"); rol=$(printf "$(sed 's/../\\x&/g' <<<"$5")"); [[ $rol != *[\"$'\n']* ]] || son "Geçersiz kullanıcı adı"
   mkdir -p "$KOK"; chmod 711 "$KOK"
   exec 9>"$KOK/kilit"; flock -n 9 || son "Bu sunucuda başka bir yükseltme başlatılıyor"
-  for e in "$KOK"/*/d/durum; do case $(cat "$e" 2>/dev/null) in calisiyor | kesinti_onayi | gecis_onayi | dis_test | geri_aliniyor) son "Bu sunucuda bitmemiş bir yükseltme var" ;; esac; done
+  baska_is_yok
   e=$(k_bilgi "$port" | awk -F'\t' '$1=="bulgu" && $2=="engel"{print $3}'); [ -z "$e" ] || son "Engel var: $(tek <<<"$e")"
   e=$(k_plan "$port" "$t" | awk -F'\t' '$1=="engel"{print $2}'); [ -z "$e" ] || son "Engel var: $(tek <<<"$e")"
   bul "$port"
@@ -304,7 +309,7 @@ k_devam() { # is: go on after a failure in the preparation; the backup must stil
   is_ac "$1"; [ "$(oku durum)" = hata ] && [ -z "$(oku kesinti_basladi)" ] || son "Bu iş sürdürülemez"
   [ $(($(date +%s) - $(oku basladi))) -lt 86400 ] || son "İşin yedeği bir günden eski; yeni bir iş başlat"
   exec 9>"$KOK/kilit"; flock -n 9 || son "Bu sunucuda başka bir yükseltme başlatılıyor"
-  local e; for e in "$KOK"/*/d/durum; do case $(cat "$e") in calisiyor | kesinti_onayi | gecis_onayi | dis_test | geri_aliniyor) son "Bu sunucuda bitmemiş bir yükseltme var" ;; esac; done
+  baska_is_yok "$IS"
   cat "$BETIK" >"$J/betik"; yaz bitti ""; kos hazirla "$IS"
 }
 
@@ -675,7 +680,7 @@ k_ac() { # is: the app's own test from outside passed
 # ---------------------------------------------------------------- the way back, from any point
 geri_al() { # neden
   rm -f "$J/pay"; yaz durum geri_aliniyor; log "Eski sunucuya dönülüyor: $1"; bekci_kapat
-  local e=/etc/postgresql/$V/$AD x s=0
+  local e=/etc/postgresql/$V/$AD x y s=0
   # written after the switch and not dumped: it is still in the new cluster's folder, say where
   if [ -n "$(oku acildi)" ] && [ -z "$(oku gecis_sonrasi)" ]; then yaz dokum_yok "/var/lib/postgresql/$YV/$AD"; log "Geçişten sonra yazılanların dökümü alınamadı; veriler /var/lib/postgresql/$YV/$AD içinde duruyor."; fi
   deneme_kapat; ozel_kapat
@@ -688,12 +693,16 @@ geri_al() { # neden
   for x in postgresql.conf start.conf; do [ ! -e "$e/$x.pgdbm-asil" ] || mv -f "$e/$x.pgdbm-asil" "$e/$x"; done
   systemctl daemon-reload || true
   pg_lsclusters -h | awk -v v="$V" -v a="$AD" '$1==v && $2==a && $4 ~ /^online/{f=1} END{exit !f}' || pg_ctlcluster "$V" "$AD" start || true
-  while ! sql e postgres -c 'select 1' >/dev/null 2>&1; do s=$((s + 1)); [ "$s" -lt 60 ] || { yaz durum eski_acilmadi; yaz hata "Eski cluster açılamadı. Fiziksel yedek: $J/yedek/veri. Yol: $J/GERI-DONUS.txt"; log "Eski cluster açılamadı"; return 1; }; sleep 2; done
+  # not just anyone on the port: the very cluster we came from
+  x=$("$B/pg_controldata" "$VERI" | sed -n 's/^Database system identifier: *//p' || true)
+  until y=$(sql e postgres -c 'select system_identifier from pg_control_system()' 2>/dev/null) && [ -n "$y" ] && [ "$y" = "${x:-$y}" ]; do s=$((s + 1)); [ "$s" -lt 60 ] || { yaz durum eski_acilmadi; yaz hata "Eski cluster açılamadı. Fiziksel yedek: $J/yedek/veri. Yol: $J/GERI-DONUS.txt"; log "Eski cluster açılamadı"; return 1; }; sleep 2; done
   acilis_kaldir; yaz bitti "$(date +%s)"; yaz durum geri_alindi; log "Eski sunucu $P portunda açık."
 }
 k_geri() { # is, sunucu adı
   is_ac "$1"; adi_dogru "$2"; case $(oku durum) in geri_alindi | geri_aliniyor) son "İş zaten geri alındı" ;; esac
-  [ -d "/etc/postgresql/$V/$AD" ] || son "Eski cluster bu sunucuda yok"
+  [ -d "/etc/postgresql/$V/$AD" ] || son "Eski cluster bu sunucuda yok"; baska_is_yok "$IS"
+  # a job that is done can be taken back only while its own new cluster is still the one on the usual port
+  [ -z "$(oku acildi)" ] || [ "$(pg_lsclusters -h | awk -v v="$YV" -v a="$AD" '$1==v && $2==a{print $3}')" = "$P" ] || son "Bu yükseltmeden sonra sunucu yeniden değişti; $P portunda artık $YV/$AD yok. Bu iş geri alınamaz."
   if [ "$(oku durum)" = calisiyor ]; then yaz istek geri; systemctl stop "$BIRIM.service" || true; [ "$(oku durum)" = geri_alindi ] || geri_al "kullanıcı istedi"; return; fi
   if [ -n "$(oku acildi)" ]; then kos geri_dok "$IS"; else geri_al "kullanıcı istedi"; fi
 }

@@ -120,6 +120,13 @@ async fn cagir(h: &Hedef, args: Vec<String>, secs: u64) -> R<String> {
         let (mut code, mut out, mut err) = kos(c, input, secs)?;
         // a negative code is wsl.exe itself failing, seen now and then on a busy machine; asking again is safe only for reading
         if code < 0 && matches!(args[0].as_str(), "durum" | "rapor" | "gecmis" | "bilgi" | "surumler" | "plan") {
+            // its own text is the only trace of the reason, so it is kept
+            let line = format!("{} kod {code}: {} {}\n", args[0], out.trim(), err.trim());
+            let _ = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(crate::window::data_dir().join("wsl-hata.txt"))
+                .and_then(|mut f| f.write_all(line.as_bytes()));
             std::thread::sleep(Duration::from_millis(500));
             let (c, input) = prepare()?;
             (code, out, err) = kos(c, input, secs)?;
@@ -141,6 +148,18 @@ async fn cagir(h: &Hedef, args: Vec<String>, secs: u64) -> R<String> {
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// WSL stops a distribution seconds after its last session ends, whatever systemd still runs in it.
+/// This session waits for the job, not for this window, and ends by itself.
+fn uyanik(h: &Hedef) {
+    let Hedef::Wsl { ad } = h else { return };
+    let mut c = Command::new(sys("wsl.exe"));
+    c.args(["-d", ad, "-u", "root", "--exec", "/bin/bash", "-c"]);
+    c.arg("while grep -qsxE 'calisiyor|gecis_onayi|dis_test|geri_aliniyor' /var/lib/pgdbm-yukselt/*/d/durum; do sleep 5; done");
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut c, 0x0800_0000); // CREATE_NO_WINDOW
+    let _ = c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
 }
 
 /// Lines of `ssh-keyscan` for the server and the fingerprint of its key, to be shown to the user.
@@ -272,6 +291,9 @@ pub async fn komut(State(app): State<App>, h: HeaderMap, Json(k): Json<Komut>) -
         }
         _ => return Err("Bilinmeyen komut".into()),
     };
+    if matches!(k.komut.as_str(), "baslat" | "devam" | "kesinti" | "gecis" | "geri") {
+        uyanik(&k.hedef);
+    }
     if matches!(k.komut.as_str(), "geri" | "kesinti" | "gecis") {
         forget(); // kept connections point at a cluster that goes away
     }

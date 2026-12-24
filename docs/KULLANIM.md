@@ -48,7 +48,7 @@ Menüde "Sürüm yükseltme". Debian / Ubuntu üstündeki PostgreSQL'i PostGIS'i
 - **Geçişi onayla**: sunucu adını yazarak onaylarsın. Yeni sürüm eski portu alır. Önce yalnız bu uygulama bağlanıp her veritabanını dener; deneme geçerse sunucu herkese açılır, geçmezse eskiye dönülür. Geçişi giriş ekranından onayladıysan denemenin başlaması için giriş yap. Uygulamaların bağlantı ayarları değişmez.
 - **Kendiliğinden geri dönüş**: iş yarıda kalırsa, sunucu yeniden başlarsa ya da 60 dakika içinde geçiş onaylanmazsa eski sunucu geri açılır.
 - **Geri dön**: geçişten sonra da kullanılabilir. Geçişten sonra yazılanlar eski sürümde yoktur; önce dökümü alınır, yeri ekranda yazar. Uygulama yoksa sunucudaki `GERI-DONUS.txt` aynı işi elle anlatır.
-- Uygulamayı kapatabilirsin: iş sunucuda sürer. Yeniden açınca, veritabanı kapalıyken bile, durumu giriş ekranında görünür.
+- Uygulamayı kapatabilirsin: iş sunucuda sürer. Yeniden açınca, veritabanı kapalıyken bile, durumu giriş ekranında görünür. WSL'de iş bitene kadar bilgisayarı kapatma: kapanırsa iş kesilir ve WSL yeniden açılınca eski sunucu geri gelir.
 - Eski sürüm, yedek ve dökümler silinmez. Yerleri sonuç ekranında yazar; artık gerek kalmadığında sunucu yöneticisi siler.
 - **Desteklenmeyenler** (ön kontrol durdurur): Docker / Kubernetes, Patroni gibi yüksek erişilebilirlik kurulumları, replikalar, abonelikler (subscription), tablespace, PostGIS 2, PostGIS topology verisi, PostgreSQL 12'den eski sürümler, Red Hat ailesi.
 
