@@ -3,7 +3,7 @@
    state every two seconds; closing and opening the app only means asking again.
    MEM.yuk[host:port] = {hedef, liste:{gun, satir, resmi}}   MEM.yukIs = {hedef, is, yer}: the job to go back to */
 let yk = null, ykT = 0;
-const newYk = () => ({hedef: null, wsl: null, betik: '', bilgi: null, liste: null, surum: '', prova: true, is: null, rapor: null, gecmis: null, work: '', err: '', kur: false, parmak: '', dene: false});
+const newYk = () => ({hedef: null, wsl: null, betik: '', bilgi: null, liste: null, surum: '', prova: true, is: null, rapor: null, gecmis: null, work: '', err: '', kur: false, parmak: '', guven: null, dene: false});
 const ykYer = () => { const l = MEM.conn || {}; return `${l.host}:${l.port}`; };
 const ykMem = () => (MEM.yuk ??= {})[ykYer()] ??= {};
 const ykBugun = () => new Date().toLocaleDateString('sv');
@@ -18,7 +18,10 @@ function ykOku(out) {
   }
   return r;
 }
-const ykKomut = async (komut, o = {}) => ykOku((await api('yuk/komut', {hedef: yk.hedef, komut, ...o})).out);
+// the two answers that have a screen of their own keep their code in e.kod
+const YK_KOD = {BETIK_YOK: 'Sunucudaki yükseltme betiği bu uygulamanın sürümüyle aynı değil; yönetici yeni betiği kurmalı.', ANAHTAR_TANINMIYOR: 'Sunucunun SSH anahtarı onayladığından farklı, bu yüzden bağlanılmadı.'};
+const ykApi = (yol, o) => api('yuk/' + yol, o).catch(e => { if (YK_KOD[e.message]) { e.kod = e.message; e.message = YK_KOD[e.kod]; } throw e; });
+const ykKomut = async (komut, o = {}) => ykOku((await ykApi('komut', {hedef: yk.hedef, komut, ...o})).out);
 const ykAktif = s => ['calisiyor', 'kesinti_onayi', 'gecis_onayi', 'dis_test', 'geri_aliniyor'].includes(s);
 const ykSure = s => { s = Math.max(0, Math.round(s)); return s < 60 ? s + ' sn' : s < 3600 ? `${Math.floor(s / 60)} dk ${s % 60} sn` : `${Math.floor(s / 3600)} sa ${Math.floor(s % 3600 / 60)} dk`; };
 const ykZaman = t => t ? new Date(t * 1000).toLocaleString('tr-TR') : '–';
@@ -32,7 +35,7 @@ async function yukseltView() {
 }
 // the server: pre-check, the running job if there is one, then the version list of today
 async function ykBaglan() {
-  const me = yk; me.work = 'Sunucu kontrol ediliyor…'; me.err = ''; me.kur = false; me.parmak = ''; me.bilgi = null; ykDraw();
+  const me = yk; me.work = 'Sunucu kontrol ediliyor…'; me.err = ''; me.kur = false; me.parmak = ''; me.bilgi = me.is = me.rapor = null; ykDraw();
   try {
     const b = await ykKomut('bilgi'); if (yk !== me) return;
     me.bilgi = b; ykMem().hedef = me.hedef; memSave();
@@ -41,8 +44,8 @@ async function ykBaglan() {
     me.work = ''; ykDraw(); await ykListe(false);
   } catch (e) {
     if (yk !== me) return; me.work = '';
-    if (e.message === 'BETIK_YOK') me.kur = true;
-    else if (e.message === 'ANAHTAR_TANINMIYOR') { try { me.parmak = (await api('yuk/guven', {hedef: me.hedef, parmak: ''})).parmak; } catch (x) { me.err = x.message; } }
+    if (e.kod === 'BETIK_YOK') me.kur = true;
+    else if (e.kod === 'ANAHTAR_TANINMIYOR') { try { const g = await api('yuk/guven', {hedef: me.hedef, parmak: ''}); me.parmak = g.parmak; me.guven = g; } catch (x) { me.err = x.message; } }
     else me.err = e.message;
     ykDraw();
   }
@@ -72,13 +75,13 @@ async function ykYokla() {
     if (s === 'dis_test' && !me.dene && tok) ykDene();
     if (!ykAktif(s)) { delete MEM.yukIs; memSave(); } else if (MEM.yukIs?.is !== d.is) { MEM.yukIs = {hedef: me.hedef, is: d.is, yer: ykYer()}; memSave(); }
     if (s === 'geri_alindi' && old !== s) { me.bilgi = me.liste = null; if (tok && !$('#app').hidden) refresh().catch(() => {}); }
-  } catch (e) { if (yk !== me) return; me.err = 'Sunucuya ulaşılamıyor, yeniden deneniyor. İş sunucuda sürüyor. ' + (e.message === 'BETIK_YOK' ? '' : e.message); }
+  } catch (e) { if (yk !== me) return; me.err = 'Sunucuya ulaşılamıyor, yeniden deneniyor. İş sunucuda sürüyor. ' + e.message; }
   ykDraw(); if (ykAktif(me.is.d.durum)) ykIzle();
 }
 async function ykDene() {
   const me = yk; me.dene = true; me.testler = null;
   try {
-    const r = await api('yuk/dene', {hedef: me.hedef, is: me.is.is}); if (yk !== me) return;
+    const r = await ykApi('dene', {hedef: me.hedef, is: me.is.is}); if (yk !== me) return;
     if (r.tamam) { me.testler = r.dbs; msg('Yükseltme tamamlandı'); ykMem().liste = null; me.bilgi = null; me.liste = null; memSave(); refresh().catch(() => {}); }
     else msg('Dışarıdan deneme başarısız, eski sunucu geri açıldı: ' + r.neden, 1);
   } catch (e) { msg(e.message, 1); } finally { me.dene = false; }
@@ -120,7 +123,7 @@ const ykBaslat = run(async () => {
   } finally { me.work = ''; ykDraw(); }
 });
 const ykIslem = run(async a => {
-  const me = yk, j = me.is, d = j?.d; if (!d || me.work) return;
+  const me = yk, j = me.is, d = j?.d; if ((!d && a !== 'gecmis') || me.work) return;
   const go = async (komut, o, w) => { me.work = w; ykDraw(); try { await ykKomut(komut, {is: j.is, ...o}); } finally { me.work = ''; } ykYokla(); };
   if (a === 'kesinti') {
     const t = Number(d.tahmin);
@@ -134,7 +137,7 @@ const ykIslem = run(async a => {
   } else if (a === 'iptal') { if (await confirmBox('İşi iptal et', '<p>Canlı sisteme dokunulmadı. Alınan yedek ve kurulan paketler sunucuda kalır.</p>', 'İptal et')) await go('iptal', {}, 'İptal ediliyor…'); }
   else if (a === 'devam') await go('devam', {}, 'Kaldığı yerden sürdürülüyor…');
   else if (a === 'gecmis') { me.gecmis = me.gecmis ? null : (await ykKomut('gecmis')).isler; ykDraw(); }
-  else if (a === 'yeniden') { me.is = null; me.rapor = null; ykBaglan(); }
+  else if (a === 'yeniden') ykBaglan();
 });
 
 // ---- drawing: the job, on the screen or on the login page
@@ -181,8 +184,8 @@ function ykKurHtml() {
     <div class="seg" role="group" aria-label="Erişim"><button type="button" data-y="tur:ssh" class="${h.tur === 'ssh' ? 'on' : ''}">SSH ile sunucu</button><button type="button" data-y="tur:wsl" class="${h.tur === 'wsl' ? 'on' : ''}"${yk.wsl?.length ? '' : ' disabled'}>Bu bilgisayardaki Linux (WSL)</button></div>
     <div class="ia-row">${h.tur === 'wsl' ? fld('Dağıtım', `<select data-h="ad">${opts((yk.wsl || []).map(x => [x, x]), h.ad)}</select>`) : fld('Sunucu', inp('host', h.host)) + fld('SSH portu', inp('port', h.port, ' inputmode="numeric"')) + fld('Linux kullanıcısı', inp('user', h.user)) + fld('Anahtar dosyası', inp('key', h.key, ' placeholder="boşsa varsayılan anahtar"'), 'Yalnız SSH anahtarıyla bağlanılır, parola sorulmaz. Dosyanın yolu saklanır, içeriği saklanmaz.')}
     <button type="button" class="${b ? '' : 'go'}" data-y="baglan"${dis}>${b ? 'Yeniden kontrol et' : 'Bağlan ve kontrol et'}</button></div>
-    ${yk.parmak ? `<div class="warnline">Bu sunucuya ilk kez bağlanılıyor. Anahtar parmak izi: <code>${esc(yk.parmak)}</code><br>Sunucu yöneticisindeki değerle aynıysa onayla. <button type="button" data-y="guven">Aynı, güven</button></div>` : ''}
-    ${yk.kur ? `<div class="warnline"><p>Sunucuda yükseltme betiği yok ya da eski. Yönetici bir kez kurmalı:</p><p>1. <button type="button" data-y="betik">Betiği kaydet</button> ve sunucuya kopyala.</p><p>2. Sunucuda çalıştır:</p><code>sudo install -o root -g root -m 755 pgdbm-yukselt.sh /usr/local/sbin/pgdbm-yukselt<br>echo '${esc(h.user)} ALL=(root) NOPASSWD: /usr/local/sbin/pgdbm-yukselt' | sudo tee /etc/sudoers.d/pgdbm-yukselt</code></div>` : ''}
+    ${yk.parmak ? `<div class="warnline">${yk.guven.degisti ? '<b>Sunucunun anahtarı değişmiş.</b> Sunucu yeniden kurulmuş olabilir ya da araya başka bir bilgisayar girmiş olabilir. Yöneticiyle doğrulamadan onaylama. Yeni' : 'Bu sunucuya ilk kez bağlanılıyor. Anahtar'} parmak izi: <code>${esc(yk.parmak)}</code><br>Sunucuda <code>ssh-keygen -lf /etc/ssh/ssh_host_${esc(yk.guven.tur)}_key.pub</code> komutunun gösterdiği değerle aynıysa onayla. <button type="button" data-y="guven">Aynı, güven</button></div>` : ''}
+    ${yk.kur ? `<div class="warnline"><p>Sunucuda yükseltme betiği yok ya da eski. Yönetici bir kez kurmalı:</p><p>1. <button type="button" data-y="betik">Betiği kaydet</button> ve sunucuya kopyala.</p><p>2. Sunucuda çalıştır:</p><code>sudo install -o root -g root -m 755 pgdbm-yukselt.sh /usr/local/sbin/pgdbm-yukselt<br>echo '${esc(h.user)} ALL=(root) NOPASSWD: /usr/local/sbin/pgdbm-yukselt' | sudo install -m 440 /dev/stdin /etc/sudoers.d/pgdbm-yukselt</code></div>` : ''}
     ${yk.err ? `<p class="err" role="alert">${esc(yk.err)}</p>` : ''}`;
   let out = sec(1, 'Sunucu', sunucu, b ? esc(`${k.sunucu} · ${k.dagitim}`) : '');
   if (b) {

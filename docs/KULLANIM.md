@@ -39,7 +39,7 @@ Menüde "Veri aktarımı". Dosyayı pencereye bırak ya da "Dosya seç" de. Dosy
 
 Menüde "Sürüm yükseltme". Debian / Ubuntu üstündeki PostgreSQL'i PostGIS'iyle birlikte daha yeni bir ana sürüme taşır. Bağlantındaki kullanıcı superuser olmalıdır.
 
-- **1 Sunucu**: PostgreSQL bağlantısı paket kurmaya yetmez, Linux sunucusuna da erişmek gerekir. SSH ile (yalnız anahtarla; parola sorulmaz) ya da bu bilgisayardaki Linux (WSL) seçilir. Sunucu ilk kez görülüyorsa anahtar parmak izi gösterilir ve onayın istenir. Bağlı olduğun veritabanı ile sunucudaki aynı değilse devam edilmez.
+- **1 Sunucu**: PostgreSQL bağlantısı paket kurmaya yetmez, Linux sunucusuna da erişmek gerekir. SSH ile (yalnız anahtarla; parola sorulmaz) ya da bu bilgisayardaki Linux (WSL) seçilir. Sunucu ilk kez görülüyorsa ya da anahtarı değişmişse parmak izi gösterilir ve onayın istenir. Yönetici sunucuda bir kez yükseltme betiğini ve yalnız onu çalıştırmaya izin veren sudo satırını kurar; komutları ekran verir. Uygulamanın yeni sürümünde betik değiştiyse ekran yeniden kurulmasını ister. Bağlı olduğun veritabanı ile sunucudaki aynı değilse devam edilmez.
 - **2 Ön kontrol**: hiçbir şey değiştirmez. "Engel" varsa yükseltme başlamaz; "Uyarı" bilmen gerekeni söyler.
 - **3 Hedef sürüm**: listede yalnız şu ankinden yeni sürümler vardır. Liste her gün postgresql.org'dan ve sunucunun paket deposundan okunur; "Sürümleri şimdi kontrol et" hemen yeniler. Aynı ana sürümün içindeki küçük güncellemeler (14.24 → 14.25 gibi) bu ekrandan yapılmaz.
 - **Güncellemeyi incele**: varolan durumu, yapılacak güncellemeyi, gereken disk alanını ve kurulacak paketleri yan yana gösterir. PostGIS paketi seçilen sürümle açılmıyorsa bunu söyler ve başlatmaz. "Onayla ve başlat" deyince süreç başlar.
