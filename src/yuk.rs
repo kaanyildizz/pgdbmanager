@@ -43,8 +43,9 @@ struct Giris {
     parola: String,
     /// the server takes passwords only in its question and answer way
     soru: bool,
-    /// sudo asks for the password, too
-    sudo: bool,
+    /// what sudo asks the password for, too. Kept for each command: where it does not ask, the password would
+    /// stay in the input and reach the command itself
+    sudo: Vec<&'static str>,
 }
 /// By user, address and port. Only here, in memory: never in a file, a log, a command line or the page's settings.
 static GIRIS: LazyLock<Mutex<HashMap<String, Giris>>> = LazyLock::new(Default::default);
@@ -169,14 +170,15 @@ fn ssh_base(Hedef { host, port, user, key, .. }: &Hedef, g: Option<&Giris>, chec
     Ok(c)
 }
 
-/// Runs a command on the server. The first SUDO in it becomes sudo the way this login has to call it.
-fn uzak(h: &Hedef, cmd: &str, gir: &[u8], secs: u64) -> R<String> {
+/// Runs a command on the server. The first SUDO in it becomes sudo the way this login has to call it
+/// for this kind of command (ne).
+fn uzak(h: &Hedef, ne: &'static str, cmd: &str, gir: &[u8], secs: u64) -> R<String> {
     loop {
         let g = h.giris()?;
         let mut c = ssh_base(h, g.as_ref(), "yes", &known())?;
         let mut gir = gir.to_vec();
         let mut sudo = "sudo -n";
-        if let Some(g) = g.as_ref().filter(|g| g.sudo) {
+        if let Some(g) = g.as_ref().filter(|g| g.sudo.contains(&ne)) {
             // -k: it asks even if it remembers, so the password never stays in the input for the command itself
             sudo = "sudo -k -S -p ''";
             gir.extend(g.parola.bytes().chain(*b"\n"));
@@ -206,11 +208,11 @@ fn uzak(h: &Hedef, cmd: &str, gir: &[u8], secs: u64) -> R<String> {
                 }
                 return Err("Bu sunucuda parolayla SSH girişi kapalı. SSH anahtarıyla bağlan ya da sunucu yöneticisinden bu kullanıcı için parola girişini açmasını iste.".into());
             }
-            if has("sudo:") && has("password is required") && !g.sudo {
-                learn(Giris { sudo: true, ..g });
+            if has("sudo:") && has("password is required") && !g.sudo.contains(&ne) {
+                learn(Giris { sudo: g.sudo.iter().copied().chain([ne]).collect(), ..g });
                 continue;
             }
-            if g.sudo && (has("incorrect password") || has("no password was provided")) {
+            if g.sudo.contains(&ne) && (has("incorrect password") || has("no password was provided")) {
                 h.unut(&g);
                 return Err("SSH girişi oldu ama sunucuda sudo aynı parolayı kabul etmedi.".into());
             }
@@ -221,6 +223,7 @@ fn uzak(h: &Hedef, cmd: &str, gir: &[u8], secs: u64) -> R<String> {
             _ if has("not in the sudoers") || has("is not allowed to") || has("may not run sudo") => {
                 format!("{} kullanıcısının bu sunucuda sudo yetkisi yok. Sunucu yöneticisinden iste ya da yetkili bir kullanıcıyla bağlan.", h.user)
             }
+            _ if has("password is required") => "Sunucuda sudo bu kullanıcıdan parola istiyor. Girişi \"Parola\" yap ya da sunucu yöneticisi betiği elle kursun.".into(),
             _ if has("sudo:") => format!("Sunucuda sudo yetkisi yok: {}", err.join(" ")),
             255 if has("UNPROTECTED PRIVATE KEY") => {
                 "Anahtar dosyasını bu bilgisayardaki başka kullanıcılar da okuyabiliyor, SSH bu yüzden kullanmıyor. Dosya izinlerini yalnız sana bırak.".into()
@@ -246,12 +249,17 @@ async fn cagir(h: &Hedef, args: Vec<String>, secs: u64) -> R<String> {
     tokio::task::spawn_blocking(move || {
         let a: Vec<String> = args.iter().map(|a| format!("'{a}'")).collect();
         // only the very script this app carries may run as root
-        uzak(&h, &format!("[ \"$(sha256sum {YOL} 2>/dev/null | cut -c1-64)\" = {} ] || exit 97; exec SUDO {YOL} {}", ozet(), a.join(" ")), &[], secs)
+        uzak(&h, "betik", &format!("[ \"$(sha256sum {YOL} 2>/dev/null | cut -c1-64)\" = {} ] || exit 97; exec SUDO {YOL} {}", ozet(), a.join(" ")), &[], secs)
     })
     .await
     .map_err(|e| e.to_string())?
 }
 
+/// "OpenSSH_for_Windows_9.5p1, LibreSSL 3.8.2" -> (9, 5)
+fn ssh_surum(v: &str) -> Option<(u32, u32)> {
+    let (a, b) = v.split(',').next()?.rsplit('_').next()?.split_once('.')?;
+    Some((a.parse().ok()?, b.split(|c: char| !c.is_ascii_digit()).next()?.parse().ok()?))
+}
 #[derive(Deserialize)]
 pub struct Parola {
     hedef: Hedef,
@@ -262,7 +270,21 @@ pub async fn parola(Json(p): Json<Parola>) -> R<Json<Value>> {
     if p.parola.is_empty() || p.parola.len() > 1000 || p.parola.contains(['\n', '\r', '\0']) {
         return Err("Parola boş ya da geçersiz".into());
     }
-    GIRIS.lock().unwrap().insert(p.hedef.ad(), Giris { parola: p.parola, soru: false, sudo: false });
+    // before 8.4 ssh.exe knows no helper it must ask, and would wait for a console that is not there
+    let v = tokio::task::spawn_blocking(|| {
+        let mut c = Command::new(sys("OpenSSH\\ssh.exe"));
+        c.arg("-V");
+        kos(c, vec![], 10).map(|x| x.2)
+    });
+    let v = v.await.map_err(|e| e.to_string())??;
+    if ssh_surum(&v).is_some_and(|s| s < (8, 4)) {
+        return Err(format!(
+            "Bu bilgisayardaki SSH ({}) parolayla girişi desteklemiyor, en az 8.4 gerekir. Windows güncellemelerini yükle ya da SSH anahtarıyla bağlan.",
+            v.trim()
+        )
+        .into());
+    }
+    GIRIS.lock().unwrap().insert(p.hedef.ad(), Giris { parola: p.parola, soru: false, sudo: vec![] });
     Ok(Json(json!({})))
 }
 #[derive(Deserialize)]
@@ -280,7 +302,7 @@ pub async fn kur(State(app): State<App>, h: HeaderMap, Json(k): Json<Kur>) -> R<
             b.len(),
             ozet()
         );
-        uzak(&k.hedef, &cmd, b.as_bytes(), 60)
+        uzak(&k.hedef, "install", &cmd, b.as_bytes(), 60)
     })
     .await
     .map_err(|e| e.to_string())??;

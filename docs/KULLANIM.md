@@ -67,7 +67,7 @@ Sağ üstteki "Çıktı al" yazdırır, PDF ya da Excel indirir (A4-A0). Excel'e
 - Bağlantılar hız için açık tutulur: boşta 5 dakika kalan kapanır; çıkışta ve yeniden bağlanırken hepsi kapanır.
 - İnceleme ekranlarındaki her sorgu READ ONLY işlemde çalışır. search_path sabittir, başka kullanıcının koyduğu tuzak fonksiyon çalışmaz.
 - Veritabanına yazan tek yer Veri aktarımıdır: yalnız seçtiğin tabloya, onayından sonra, tek işlemde. Dosyadaki değerler veri olarak gider, SQL olarak çalışmaz.
-- Sürüm yükseltme sunucuda yalnız uygulamanın içindeki sabit betiği çalıştırır; ekrandan komut yazılamaz. SSH parolası dosyaya, günlüğe ya da komut satırına yazılmaz; sunucunun anahtarı onayladığından farklıysa bağlanılmaz. Parolalar günlükte görünmez, veri bu bilgisayardan geçmez.
+- Sürüm yükseltme sunucuda yalnız uygulamanın içindeki sabit betiği çalıştırır ve sen "Betiği sunucuya kur" dersen onu `/usr/local/sbin/pgdbm-yukselt` olarak yazar; ekrandan komut yazılamaz. SSH parolası dosyaya, günlüğe ya da komut satırına yazılmaz; sunucunun anahtarı onayladığından farklıysa bağlanılmaz. Parolalar günlükte görünmez, veri bu bilgisayardan geçmez.
 - Yalnız inceleme yapacaksan `postgres` yerine yalnız okuyan bir rol kullan (`pg_read_all_data`, `pg_monitor`); aktarım için hedef tabloya INSERT yetkisi olan bir rol yeter.
 
 ## Sınırlar
