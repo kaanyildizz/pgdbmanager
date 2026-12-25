@@ -49,4 +49,14 @@ const catalogPages=await js(`await api('switch',{db:'big'});show('dict');await l
 ok('250 tabloluk katalogda sayfalama',catalogPages===true,catalogPages);
 const tiles=await js(`paper='A4';sel=0;er.hops=99;er.vb=null;show('er');await ww(500);const d=new DOMParser().parseFromString(report(),'text/html');paper='A1';const e=new DOMParser().parseFromString(report(),'text/html');paper='A4';return [d.querySelectorAll('.part').length,e.querySelectorAll('.part').length]`);
 ok('büyük diyagram A4 baskıda parçalara bölünür, A1 tek sayfa',tiles?.[0]>1&&tiles[0]<=60&&tiles[1]===0,JSON.stringify(tiles));
+// SSH with a password: the program answers ssh.exe itself, and only the question for the password
+const exe=fileURLToPath(new URL('../target/debug/pgdbmanager.exe',import.meta.url));
+const sor=q=>{const r=spawnSync(exe,[q],{encoding:'utf8',timeout:20000,env:{...process.env,PGDBM_SSH_PAROLA:"gizli ş$'5"}});return r.status===0?r.stdout:`-${r.stdout}`};
+const cevap=["newton@sunucu's password: ","(a@b) Password: ","(a@b) Parola: ","Enter a@b's new password: ","(a@b) New password: ","(a@b) Verification code: ","Are you sure you want to continue connecting (yes/no/[fingerprint])? "].map(sor);
+ok('SSH parolası yalnız parola sorusuna verilir',JSON.stringify(cevap)===JSON.stringify([...Array(3).fill("gizli ş$'5\n"),...Array(4).fill('-')]),JSON.stringify(cevap));
+const H={host:'127.0.0.1',port:1,user:'deneme',key:'',parolali:true}, once=(await api('yuk/komut',{hedef:H,komut:'durum'})).error;
+await api('yuk/parola',{hedef:H,parola:'cok-gizli-9431'}); const kapali=(await api('yuk/komut',{hedef:H,komut:'durum'})).error;
+const ekran=await js(`show('yukselt');await ww(400);yk.hedef={host:'127.0.0.1',port:1,user:'deneme',key:'',parolali:true};ykDraw();const i=document.querySelector('[data-h=parola]');i.value='cok-gizli-9431';i.dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('[data-y=baglan]').click();await ww(200);for(let k=0;k<80&&yk.work;k++)await ww(250);ykMem().hedef=yk.hedef;memSave();await ww(1500);return [i.type,yk.parola,document.documentElement.outerHTML.includes('cok-gizli-9431')]`);
+const ayar=fs.readFileSync('lad/pgdbmanager/ayar.json','utf8');
+ok('SSH parolası sorulur, sayfada ve ayarlarda kalmaz',once==='PAROLA_GEREK'&&/ulaşılamadı/.test(kapali)&&JSON.stringify(ekran)==='["password","",false]'&&ayar.includes('"parolali":true')&&!ayar.includes('cok-gizli'),JSON.stringify([once,kapali,ekran]));
 console.log(bad ? `\n${bad} HATA` : '\nHEPSİ GEÇTİ'); process.exit(bad ? 1 : 0);

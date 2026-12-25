@@ -8,9 +8,11 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
-    io::Read,
+    collections::HashMap,
+    io::{Read, Write},
     path::PathBuf,
     process::{Command, Stdio},
+    sync::{LazyLock, Mutex},
     time::{Duration, Instant},
 };
 
@@ -30,6 +32,65 @@ pub struct Hedef {
     port: u16,
     user: String,
     key: String,
+    /// logs in with the password of the Linux user instead of a key
+    #[serde(default)]
+    parolali: bool,
+}
+
+/// A Linux password and what was learned about the server while using it.
+#[derive(Clone)]
+struct Giris {
+    parola: String,
+    /// the server takes passwords only in its question and answer way
+    soru: bool,
+    /// sudo asks for the password, too
+    sudo: bool,
+}
+/// By user, address and port. Only here, in memory: never in a file, a log, a command line or the page's settings.
+static GIRIS: LazyLock<Mutex<HashMap<String, Giris>>> = LazyLock::new(Default::default);
+impl Hedef {
+    fn ad(&self) -> String {
+        format!("{}@{}:{}", self.user, self.host, self.port)
+    }
+    fn giris(&self) -> R<Option<Giris>> {
+        if !self.parolali {
+            return Ok(None);
+        }
+        Ok(Some(GIRIS.lock().unwrap().get(&self.ad()).cloned().ok_or("PAROLA_GEREK")?))
+    }
+    /// A refused password is not tried again: the page asks every two seconds, that would lock the account.
+    fn unut(&self, g: &Giris) {
+        let mut m = GIRIS.lock().unwrap();
+        if m.get(&self.ad()).is_some_and(|x| x.parola == g.parola) {
+            m.remove(&self.ad());
+        }
+    }
+}
+pub fn unut() {
+    GIRIS.lock().unwrap().clear();
+}
+
+const SORU: &str = "PGDBM_SSH_PAROLA";
+/// ssh.exe takes a password only from a console or from a helper program (SSH_ASKPASS). This program is that
+/// helper, too: started with a question and the password in its environment, it answers and ends.
+pub fn soruldu() -> bool {
+    let (Some(p), Some(q)) = (std::env::var_os(SORU), std::env::args().nth(1)) else { return false };
+    if !parola_sorusu(&q) {
+        std::process::exit(1);
+    }
+    let _ = writeln!(std::io::stdout(), "{}", p.to_string_lossy());
+    true
+}
+/// Only the question for the password itself: not for a new one, a code, or whether to trust the server.
+fn parola_sorusu(q: &str) -> bool {
+    let q = q.trim_end();
+    if q.ends_with("'s password:") {
+        return true;
+    }
+    // "(user@host) Password:", the server's own words
+    let Some((_, q)) = q.strip_prefix('(').and_then(|q| q.split_once(") ")) else { return false };
+    let q = q.to_lowercase();
+    ["password", "parola"].iter().any(|w| q.contains(w)) && !["new", "yeni", "retype", "one-time"].iter().any(|w| q.contains(w))
 }
 
 fn safe(s: &str, more: &str) -> bool {
@@ -46,11 +107,14 @@ fn hex(s: &str) -> String {
 }
 
 /// Runs a program without a console window; stops it when it takes too long.
-fn kos(mut c: Command, secs: u64) -> R<(i32, String, String)> {
+fn kos(mut c: Command, gir: Vec<u8>, secs: u64) -> R<(i32, String, String)> {
     #[cfg(windows)]
     std::os::windows::process::CommandExt::creation_flags(&mut c, 0x0800_0000); // CREATE_NO_WINDOW
-    c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    c.stdin(if gir.is_empty() { Stdio::null() } else { Stdio::piped() }).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut p = c.spawn().map_err(|e| format!("{} başlatılamadı: {e}", c.get_program().to_string_lossy()))?;
+    if let Some(mut i) = p.stdin.take() {
+        std::thread::spawn(move || i.write_all(&gir)); // closed when written
+    }
     let read = |r: Option<Box<dyn Read + Send>>| {
         std::thread::spawn(move || {
             let mut b = vec![];
@@ -73,15 +137,28 @@ fn kos(mut c: Command, secs: u64) -> R<(i32, String, String)> {
     Ok((code, o.join().unwrap_or_default(), e.join().unwrap_or_default()))
 }
 
-fn ssh_base(Hedef { host, port, user, key }: &Hedef, check: &str, hosts: &std::path::Path) -> R<Command> {
+fn ssh_base(Hedef { host, port, user, key, .. }: &Hedef, g: Option<&Giris>, check: &str, hosts: &std::path::Path) -> R<Command> {
     if !safe(host, ".-:_") || !safe(user, "._-") {
         return Err("SSH adresi ya da kullanıcısı geçersiz".into());
     }
+    let key = if g.is_some() { "" } else { key };
     if !key.is_empty() && !std::path::Path::new(key).is_file() {
         return Err("Anahtar dosyası bulunamadı. Yolunu kontrol et.".into());
     }
     let mut c = Command::new(sys("OpenSSH\\ssh.exe"));
-    c.args(["-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=15", "-o", "LogLevel=ERROR", "-p"]).arg(port.to_string());
+    if let Some(g) = g {
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        let (Some(dir), Some(name)) = (exe.parent(), exe.file_name()) else { return Err("Programın yeri okunamadı".into()) };
+        // by its name from its own folder: ssh.exe does not find a helper whose path holds a letter like ğ
+        c.current_dir(dir).env("SSH_ASKPASS", format!(".\\{}", name.to_string_lossy())).env("SSH_ASKPASS_REQUIRE", "force").env(SORU, &g.parola);
+        // -F none: the user's own ssh settings could send the environment along or go through another server.
+        // One way, one attempt: a wrong password must cost one failed login, not several.
+        c.args(["-F", "none", "-o", "PubkeyAuthentication=no", "-o", "NumberOfPasswordPrompts=1", "-o"]);
+        c.arg(format!("PreferredAuthentications={}", if g.soru { "keyboard-interactive" } else { "password" }));
+    } else {
+        c.args(["-o", "BatchMode=yes"]);
+    }
+    c.args(["-T", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=15", "-o", "LogLevel=ERROR", "-p"]).arg(port.to_string());
     // LogLevel: a server's welcome text must not mix with the errors
     // yes: only a server whose key the user has accepted; accept-new: write down the key of a server just met
     c.arg("-o").arg(format!("StrictHostKeyChecking={check}")).arg("-o").arg(format!("UserKnownHostsFile=\"{}\"", hosts.display()));
@@ -92,31 +169,64 @@ fn ssh_base(Hedef { host, port, user, key }: &Hedef, check: &str, hosts: &std::p
     Ok(c)
 }
 
-/// One command of the script on the server. Its lines come back as they are.
-async fn cagir(h: &Hedef, args: Vec<String>, secs: u64) -> R<String> {
-    if !args.iter().all(|a| a.is_empty() || safe(a, "._:+~-")) {
-        return Err("Geçersiz istek".into());
-    }
-    let h = h.clone();
-    tokio::task::spawn_blocking(move || {
-        let mut c = ssh_base(&h, "yes", &known())?;
-        let a: Vec<String> = args.iter().map(|a| format!("'{a}'")).collect();
-        // only the very script this app carries may run as root
-        c.arg(format!("[ \"$(sha256sum {YOL} 2>/dev/null | cut -c1-64)\" = {} ] || exit 97; exec sudo -n {YOL} {}", ozet(), a.join(" ")));
-        let (code, out, err) = kos(c, secs)?;
+/// Runs a command on the server. The first SUDO in it becomes sudo the way this login has to call it.
+fn uzak(h: &Hedef, cmd: &str, gir: &[u8], secs: u64) -> R<String> {
+    loop {
+        let g = h.giris()?;
+        let mut c = ssh_base(h, g.as_ref(), "yes", &known())?;
+        let mut gir = gir.to_vec();
+        let mut sudo = "sudo -n";
+        if let Some(g) = g.as_ref().filter(|g| g.sudo) {
+            // -k: it asks even if it remembers, so the password never stays in the input for the command itself
+            sudo = "sudo -k -S -p ''";
+            gir.extend(g.parola.bytes().chain(*b"\n"));
+        }
+        c.arg(format!("export LC_ALL=C; {}", cmd.replacen("SUDO", sudo, 1)));
+        let (code, out, err) = kos(c, gir, secs)?;
         if code == 0 {
             return Ok(out);
         }
         let err: Vec<&str> = err.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
-        Err(E(match code {
+        let has = |t: &str| err.iter().any(|l| l.contains(t));
+        if let Some(g) = g {
+            let learn = |new: Giris| {
+                if let Some(x) = GIRIS.lock().unwrap().get_mut(&h.ad()).filter(|x| x.parola == new.parola) {
+                    *x = new;
+                }
+            };
+            if let Some(l) = err.iter().find(|l| code == 255 && l.contains("Permission denied (")) {
+                let ways: Vec<&str> = l.rsplit('(').next().unwrap_or_default().split([',', ')']).collect();
+                if ways.contains(&if g.soru { "keyboard-interactive" } else { "password" }) {
+                    h.unut(&g);
+                    return Err("PAROLA_YANLIS".into());
+                }
+                if !g.soru && ways.contains(&"keyboard-interactive") {
+                    learn(Giris { soru: true, ..g });
+                    continue;
+                }
+                return Err("Bu sunucuda parolayla SSH girişi kapalı. SSH anahtarıyla bağlan ya da sunucu yöneticisinden bu kullanıcı için parola girişini açmasını iste.".into());
+            }
+            if has("sudo:") && has("password is required") && !g.sudo {
+                learn(Giris { sudo: true, ..g });
+                continue;
+            }
+            if g.sudo && (has("incorrect password") || has("no password was provided")) {
+                h.unut(&g);
+                return Err("SSH girişi oldu ama sunucuda sudo aynı parolayı kabul etmedi.".into());
+            }
+        }
+        return Err(E(match code {
             97 => "BETIK_YOK".into(),
-            255 if err.iter().any(|l| l.contains("Host key verification failed")) => "ANAHTAR_TANINMIYOR".into(),
-            _ if err.iter().any(|l| l.contains("sudo:")) => format!("Sunucuda sudo yetkisi yok: {}", err.join(" ")),
-            255 if err.iter().any(|l| l.contains("UNPROTECTED PRIVATE KEY")) => {
+            255 if has("Host key verification failed") => "ANAHTAR_TANINMIYOR".into(),
+            _ if has("not in the sudoers") || has("is not allowed to") || has("may not run sudo") => {
+                format!("{} kullanıcısının bu sunucuda sudo yetkisi yok. Sunucu yöneticisinden iste ya da yetkili bir kullanıcıyla bağlan.", h.user)
+            }
+            _ if has("sudo:") => format!("Sunucuda sudo yetkisi yok: {}", err.join(" ")),
+            255 if has("UNPROTECTED PRIVATE KEY") => {
                 "Anahtar dosyasını bu bilgisayardaki başka kullanıcılar da okuyabiliyor, SSH bu yüzden kullanmıyor. Dosya izinlerini yalnız sana bırak.".into()
             }
-            255 if err.iter().any(|l| l.contains("Permission denied")) => {
-                "SSH anahtarı kabul edilmedi. Kullanıcıyı ve anahtar dosyasını kontrol et; anahtar parolalıysa ssh-agent'a eklenmiş olmalı.".into()
+            255 if has("Permission denied") => {
+                "SSH anahtarı kabul edilmedi. Kullanıcıyı ve anahtar dosyasını kontrol et; anahtar parolalıysa ssh-agent'a eklenmiş olmalı. Anahtarın yoksa girişi \"Parola\" yap.".into()
             }
             // ssh says nothing of its own at this log level when the server is not there
             255 if err.iter().all(|l| ["refused", "timed out", "resolve hostname", "unreachable", "No route"].iter().any(|t| l.contains(t))) => {
@@ -124,16 +234,63 @@ async fn cagir(h: &Hedef, args: Vec<String>, secs: u64) -> R<String> {
             }
             _ if err.is_empty() => format!("Sunucudaki komut başarısız oldu (kod {code})"),
             _ => err[err.len().saturating_sub(3)..].join(" "),
-        }))
+        }));
+    }
+}
+/// One command of the script on the server. Its lines come back as they are.
+async fn cagir(h: &Hedef, args: Vec<String>, secs: u64) -> R<String> {
+    if !args.iter().all(|a| a.is_empty() || safe(a, "._:+~-")) {
+        return Err("Geçersiz istek".into());
+    }
+    let h = h.clone();
+    tokio::task::spawn_blocking(move || {
+        let a: Vec<String> = args.iter().map(|a| format!("'{a}'")).collect();
+        // only the very script this app carries may run as root
+        uzak(&h, &format!("[ \"$(sha256sum {YOL} 2>/dev/null | cut -c1-64)\" = {} ] || exit 97; exec SUDO {YOL} {}", ozet(), a.join(" ")), &[], secs)
     })
     .await
     .map_err(|e| e.to_string())?
 }
 
+#[derive(Deserialize)]
+pub struct Parola {
+    hedef: Hedef,
+    parola: String,
+}
+/// Keeps the password while the program runs. No login is asked for: during the outage there is none, see komut.
+pub async fn parola(Json(p): Json<Parola>) -> R<Json<Value>> {
+    if p.parola.is_empty() || p.parola.len() > 1000 || p.parola.contains(['\n', '\r', '\0']) {
+        return Err("Parola boş ya da geçersiz".into());
+    }
+    GIRIS.lock().unwrap().insert(p.hedef.ad(), Giris { parola: p.parola, soru: false, sudo: false });
+    Ok(Json(json!({})))
+}
+#[derive(Deserialize)]
+pub struct Kur {
+    hedef: Hedef,
+}
+/// Puts the script in its place with the sudo right of this login, when the user asks for it.
+pub async fn kur(State(app): State<App>, h: HeaderMap, Json(k): Json<Kur>) -> R<Json<Value>> {
+    who(&app, &h)?;
+    tokio::task::spawn_blocking(move || {
+        let b = betik();
+        // through a file of the user's own, checked before root takes it
+        let cmd = format!(
+            "f=$(mktemp) && trap 'rm -f \"$f\"' EXIT && head -c {} >\"$f\" && [ \"$(sha256sum <\"$f\" | cut -c1-64)\" = {} ] && SUDO install -o root -g root -m 755 \"$f\" {YOL}",
+            b.len(),
+            ozet()
+        );
+        uzak(&k.hedef, &cmd, b.as_bytes(), 60)
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    Ok(Json(json!({})))
+}
+
 fn parmak(f: &std::path::Path) -> R<String> {
     let mut c = Command::new(sys("OpenSSH\\ssh-keygen.exe"));
     c.arg("-l").arg("-f").arg(f);
-    let (_, fp, _) = kos(c, 10)?;
+    let (_, fp, _) = kos(c, vec![], 10)?;
     Ok(fp.split(' ').nth(1).filter(|f| f.starts_with("SHA256:")).ok_or("Sunucu anahtarı okunamadı")?.to_string())
 }
 /// The server's line for known_hosts and the fingerprint of its key, to be shown to the user. Read with
@@ -144,9 +301,9 @@ async fn anahtar(h: &Hedef) -> R<(String, String)> {
         let f = known().with_extension("yeni");
         let _ = std::fs::remove_file(&f);
         std::fs::create_dir_all(crate::window::data_dir()).map_err(|e| e.to_string())?;
-        let mut c = ssh_base(&h, "accept-new", &f)?;
+        let mut c = ssh_base(&h, None, "accept-new", &f)?;
         c.args(["-o", "PreferredAuthentications=none", "-o", "HashKnownHosts=no", "exit"]);
-        kos(c, 30)?;
+        kos(c, vec![], 30)?;
         let lines = std::fs::read_to_string(&f).unwrap_or_default();
         let l = lines.lines().next().ok_or(ULASILMAZ)?.to_string();
         let fp = parmak(&f);

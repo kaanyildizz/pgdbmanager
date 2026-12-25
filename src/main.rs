@@ -228,10 +228,13 @@ async fn switch(State(app): State<App>, h: HeaderMap, Json(q): Json<Db>) -> R<Js
     app.lock().unwrap().insert(t, c);
     Ok(Json(json!({})))
 }
-async fn logout(State(app): State<App>, h: HeaderMap, Json(_): Json<Value>) -> R<Json<Value>> {
+async fn logout(State(app): State<App>, h: HeaderMap, Json(o): Json<Value>) -> R<Json<Value>> {
     let (t, _) = who(&app, &h)?;
     app.lock().unwrap().remove(&t);
     forget();
+    if o["is"] != true {
+        yuk::unut(); // a running upgrade is still followed from the login page
+    }
     Ok(Json(json!({})))
 }
 async fn schema(State(app): State<App>, h: HeaderMap, Json(_): Json<Value>) -> R<Response> {
@@ -415,6 +418,8 @@ fn router() -> Router {
         .route("/api/imp/cancel", post(imp::cancel))
         .route("/api/yuk/kurulum", post(yuk::kurulum))
         .route("/api/yuk/guven", post(yuk::guven))
+        .route("/api/yuk/parola", post(yuk::parola))
+        .route("/api/yuk/kur", post(yuk::kur))
         .route("/api/yuk/komut", post(yuk::komut))
         .route("/api/yuk/dene", post(yuk::dene))
         .layer(DefaultBodyLimit::max(128 << 20))
@@ -443,6 +448,9 @@ fn fail(text: &str) {
 }
 
 fn main() {
+    if yuk::soruldu() {
+        return;
+    }
     // These could point an admin process at a foreign browser or open a debug port.
     if !cfg!(debug_assertions) {
         let bad: Vec<_> = std::env::vars_os().map(|v| v.0).filter(|k| k.to_string_lossy().to_uppercase().starts_with("WEBVIEW2_")).collect();

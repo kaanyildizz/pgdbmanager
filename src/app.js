@@ -742,7 +742,7 @@ function palette(){
   d.onclick=e=>{if(e.target===d)d.close()};d.onclose=()=>d.remove();d.showModal();draw()}
 document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&!e.altKey&&e.key.toLowerCase()==='k'){e.preventDefault();palette()}});
 $('#find').onclick=palette;
-$('#bye').onclick=run(async()=>{try{await api('logout')}finally{tok=sessionStorage.tok='';login()}});
+$('#bye').onclick=run(async()=>{try{await api('logout',{is:!!MEM.yukIs})}finally{tok=sessionStorage.tok='';login()}});
 $('#tapu').onchange=$('#nd').onchange=()=>{tapu=$('#tapu').checked;nd=$('#nd').checked;er.pos={};er.vb=null;if(!vis(sel)){sel=0;im=newIm()}info();show(tab)};
 $('#nav').onclick=e=>{const b=e.target.closest('[data-t]');if(b)show(b.dataset.t)};
 $('#lq').oninput=list;$('#li').onclick=e=>{const b=e.target.closest('[data-o]');if(b){if(tab==='er')er.hops=Number(b.dataset.o)?1:99;pick(b.dataset.o);$('#choose').focus()}};

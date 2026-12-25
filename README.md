@@ -75,7 +75,7 @@ src/window.rs     Pencere (tao + wry/WebView2), PDF basımı
 src/impact.rs     Bağımlılık sorgusu: FK zinciri ve eşleşen kayıtlar
 src/tools.rs      Raporlar, yetim kayıt, geometri denetimi, yapı listesi
 src/imp.rs        Veri aktarımı: geçici tablo, kontrol, tek işlemde yazma, koordinat sistemi arama
-src/yuk.rs        Sürüm yükseltme: sunucuya bağlanma (yalnız ssh.exe), izinli komut listesi, dışarıdan deneme
+src/yuk.rs        Sürüm yükseltme: sunucuya bağlanma (yalnız ssh.exe; anahtar ya da parola, parola yalnız bellekte), izinli komut listesi, dışarıdan deneme
 src/*.sql         Katalog sorguları; reports.sql başlığı: -- @grup|başlık|not[|i]
 src/index.html    Pencere düzeni ve stiller
 src/app.js        Ekranlar, metadata okuma, diyagram ve kullanıcı işlemleri

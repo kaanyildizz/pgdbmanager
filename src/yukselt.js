@@ -1,10 +1,11 @@
 /* ---- Sürüm yükseltme: the screen ----
    The work itself runs on the database server and goes on without this window. The page asks for its
    state every two seconds; closing and opening the app only means asking again.
+   The password of a Linux user is never in here: it goes to yuk.rs once and stays in its memory.
    MEM.yuk[host:port] = {hedef, liste:{gun, satir, resmi}}   MEM.yukIs = {hedef, is, yer}: the job to go back to */
 let yk = null, ykT = 0;
-const newYk = () => ({hedef: null, betik: '', bilgi: null, liste: null, surum: '', prova: true, is: null, rapor: null, gecmis: null, work: '', err: '', kur: false, parmak: '', guven: null, dene: false});
-const ykHedef = h => h?.host !== undefined ? h : {host: MEM.conn?.host || '', port: 22, user: '', key: ''}; // ssh, nothing else
+const newYk = () => ({hedef: null, betik: '', bilgi: null, liste: null, surum: '', prova: true, is: null, rapor: null, gecmis: null, work: '', err: '', kur: false, parmak: '', guven: null, dene: false, parola: '', sor: 0});
+const ykHedef = h => h?.host !== undefined ? h : {host: MEM.conn?.host || '', port: 22, user: '', key: '', parolali: false}; // ssh, nothing else
 const ykYer = () => { const l = MEM.conn || {}; return `${l.host}:${l.port}`; };
 const ykMem = () => (MEM.yuk ??= {})[ykYer()] ??= {};
 const ykBugun = () => new Date().toLocaleDateString('sv');
@@ -19,10 +20,18 @@ function ykOku(out) {
   }
   return r;
 }
-// the two answers that have a screen of their own keep their code in e.kod
-const YK_KOD = {BETIK_YOK: 'Sunucudaki yükseltme betiği bu uygulamanın sürümüyle aynı değil; yönetici yeni betiği kurmalı.', ANAHTAR_TANINMIYOR: 'Sunucunun SSH anahtarı onayladığından farklı, bu yüzden bağlanılmadı.'};
-const ykApi = (yol, o) => api('yuk/' + yol, o).catch(e => { if (YK_KOD[e.message]) { e.kod = e.message; e.message = YK_KOD[e.kod]; } throw e; });
+// the answers that have a screen of their own keep their code in e.kod
+const YK_KOD = {PAROLA_GEREK: 'Linux kullanıcısının parolası gerekiyor. Parola saklanmadığı için uygulama her açıldığında bir kez sorulur.', PAROLA_YANLIS: 'Linux kullanıcısı ya da parolası kabul edilmedi. Hesap kilitlenmesin diye kendiliğinden yeniden denenmez; parolayı yeniden yaz.', BETIK_YOK: 'Sunucudaki yükseltme betiği bu uygulamanın sürümüyle aynı değil; yönetici yeni betiği kurmalı.', ANAHTAR_TANINMIYOR: 'Sunucunun SSH anahtarı onayladığından farklı, bu yüzden bağlanılmadı.'};
+const ykApi = (yol, o) => api('yuk/' + yol, o).catch(e => { if (YK_KOD[e.message]) { e.kod = e.message; e.message = YK_KOD[e.kod]; if (yk && /^PAROLA/.test(e.kod)) yk.sor = e.kod === 'PAROLA_GEREK' ? 1 : 2; } throw e; });
 const ykKomut = async (komut, o = {}) => ykOku((await ykApi('komut', {hedef: yk.hedef, komut, ...o})).out);
+// hands the typed password over; from then on the page does not have it any more
+async function ykParola() {
+  if (!yk.hedef.parolali || !yk.parola) return;
+  const parola = yk.parola; yk.parola = ''; await api('yuk/parola', {hedef: yk.hedef, parola}); yk.sor = 0; yk.var = true;
+}
+const ykParolaHtml = (ad = 'Parola') => `<label class="fld"><span>${ad} ${q('Yalnız uygulama açıkken bellekte durur; dosyaya, günlüğe ya da ayarlara yazılmaz. Sunucuda sudo parola isterse aynı parola verilir.')}</span><input type="password" data-h="parola" autocomplete="off" value="${esc(yk.parola)}"${yk.var && !yk.sor ? ' placeholder="bu oturumda girildi"' : ''}></label>`;
+// a job is followed but the password is not known (the app was opened again) or no longer right
+const ykSorHtml = () => `<div class="ia-row">${ykParolaHtml('Linux parolası')}<button type="button" class="go" data-y="surdur">Devam et</button></div><p class="dim small">${esc(yk.hedef.user)}@${esc(yk.hedef.host)} · İş sunucuda sürüyor; burada yalnız izleniyor.</p>`;
 const ykAktif = s => ['calisiyor', 'kesinti_onayi', 'gecis_onayi', 'dis_test', 'geri_aliniyor'].includes(s);
 const ykSure = s => { s = Math.max(0, Math.round(s)); return s < 60 ? s + ' sn' : s < 3600 ? `${Math.floor(s / 60)} dk ${s % 60} sn` : `${Math.floor(s / 3600)} sa ${Math.floor(s % 3600 / 60)} dk`; };
 const ykZaman = t => t ? new Date(t * 1000).toLocaleString('tr-TR') : '–';
@@ -50,7 +59,7 @@ async function yukseltView() {
 async function ykBaglan() {
   const me = yk; me.work = 'Sunucu kontrol ediliyor…'; me.err = ''; me.kur = false; me.parmak = ''; me.bilgi = me.is = me.rapor = null; ykDraw();
   try {
-    const b = await ykKomut('bilgi'); if (yk !== me) return;
+    await ykParola(); const b = await ykKomut('bilgi'); if (yk !== me) return;
     me.bilgi = b; ykMem().hedef = me.hedef; memSave();
     const d = await ykKomut('durum'); if (yk !== me) return;
     if (d.is) { me.is = d; if (ykAktif(d.d.durum)) { ykIzle(); me.work = ''; return ykDraw(); } }
@@ -89,7 +98,11 @@ async function ykYokla() {
     if (!ykAktif(s)) { delete MEM.yukIs; memSave(); } else if (MEM.yukIs?.is !== d.is) { MEM.yukIs = {hedef: me.hedef, is: d.is, yer: ykYer()}; memSave(); }
     if (s !== old && tok && tab !== 'yukselt' && ykOlan(d.d)) msg(ykOlan(d.d), 1);// the user is looking at another page
     if (s === 'geri_alindi' && old !== s) { me.bilgi = me.liste = null; if (tok && !$('#app').hidden) refresh().catch(() => {}); }
-  } catch (e) { if (yk !== me) return; me.err = 'Sunucuya ulaşılamıyor, yeniden deneniyor. İş sunucuda sürer; sunucu yeniden başlıyorsa kendiliğinden işlem öncesine döner. ' + e.message; }
+  } catch (e) {
+    if (yk !== me) return;
+    if (me.sor) { me.err = e.message; return ykDraw(); }// asked again only with a new password
+    me.err = 'Sunucuya ulaşılamıyor, yeniden deneniyor. İş sunucuda sürer; sunucu yeniden başlıyorsa kendiliğinden işlem öncesine döner. ' + e.message;
+  }
   ykDraw(); if (ykAktif(me.is.d.durum)) ykIzle();
 }
 async function ykDene() {
@@ -139,6 +152,7 @@ const ykBaslat = run(async () => {
 });
 const ykIslem = run(async a => {
   const me = yk, j = me.is, d = j?.d; if ((!d && a !== 'gecmis') || me.work) return;
+  if (a === 'surdur') { if (!me.parola) return; me.err = ''; await ykParola(); return ykYokla(); }
   const go = async (komut, o, w) => { me.work = w; ykDraw(); try { await ykKomut(komut, {is: j.is, ...o}); } finally { me.work = ''; } ykYokla(); };
   if (a === 'kesinti') {
     const t = Number(d.tahmin);
@@ -165,8 +179,9 @@ function ykIsHtml() {
   const kes = d.kesinti_basladi && !d.acildi && d.durum !== 'geri_alindi' && !(kucuk && d.durum === 'dis_test') ? now - d.kesinti_basladi : 0;
   const b = (a, t, c = '') => `<button type="button" class="${c}" data-y="${a}"${yk.work ? ' disabled' : ''}>${t}</button>`;
   const geri = ['calisiyor', 'gecis_onayi', 'dis_test', 'tamam', 'eski_acilmadi'].includes(d.durum) && d.kesinti_basladi || d.yarim;
+  if (yk.sor && !d.eski) return `<section class="card pad yk-is"><h3 style="margin-top:0">Süren bir yükseltme var</h3><p${yk.sor > 1 ? ' class="errline" role="alert"' : ''}>${esc(yk.err)}</p>${ykSorHtml()}</section>`;
   return `<section class="card pad yk-is"><div class="verdict ${cls}">${esc(ad)}<small>PostgreSQL ${esc(d.eski)} → ${esc(d.yeni)} · ${esc(d.sunucu)}:${esc(d.port)} · başladı ${ykZaman(d.basladi)}${d.kim ? ' · ' + esc(d.kim) : ''}</small></div>
-    ${yk.err ? `<p class="warnline">${esc(yk.err)}</p>` : ''}${olan || d.hata && d.durum !== 'calisiyor' ? `<p class="errline" role="alert">${esc(olan || d.hata)}</p>` : ''}
+    ${yk.err ? `<p class="warnline">${esc(yk.err)}</p>` : ''}${yk.sor ? ykSorHtml() : ''}${olan || d.hata && d.durum !== 'calisiyor' ? `<p class="errline" role="alert">${esc(olan || d.hata)}</p>` : ''}
     ${['hata', 'geri_alindi', 'iptal'].includes(d.durum) ? `<p class="dim small">Sunucuda kalanlar: yedek ve günlük (<code>/var/lib/pgdbm-yukselt/${esc(j.is)}</code>${d.yedek_boyut ? ', ' + B(Number(d.yedek_boyut)) : ''})${!kucuk && st.paket?.bit && !st.paket.hata ? `, PostgreSQL ${esc(d.yeni)} paketleri (çalışmıyor)` : ''}.</p>` : ''}
     ${kes > 0 ? `<p class="warnline">Veritabanı şu an kapalı: <b>${ykSure(kes)}</b>${d.bekci ? ` · onay gelmezse ${ykSure(d.bekci - now)} sonra işlem öncesine kendiliğinden dönülür` : ''}</p>` : ''}
     ${d.yarim ? '<p class="errline">Geri dönüş yarım kaldı ve şu an kimse sürdürmüyor. "Geri dön" ile kaldığı yerden bitir.</p>' : ''}
@@ -199,11 +214,11 @@ function ykKurHtml() {
   const fld = (n, i, t) => `<label class="fld"><span>${n}${t ? ' ' + q(t) : ''}</span>${i}</label>`, inp = (n, v, x = '') => `<input data-h="${n}" value="${esc(v ?? '')}" spellcheck="false" autocomplete="off"${x}>`;
   const sec = (n, t, body, note = '') => `<section class="card ia-sec"><h3><i>${n}</i>${t}${note ? `<small>${note}</small>` : ''}</h3>${body}</section>`;
   const sunucu = `<p class="dim">Paket kurmak ve servis yönetmek için PostgreSQL bağlantısı yetmez; veritabanının çalıştığı Linux sunucusuna da erişmek gerekir.</p>
-    <div class="ia-row">${fld('Sunucu', inp('host', h.host)) + fld('SSH portu', inp('port', h.port, ' inputmode="numeric"')) + fld('Linux kullanıcısı', inp('user', h.user)) + fld('Anahtar dosyası', inp('key', h.key, ' placeholder="boşsa varsayılan anahtar"'), 'Yalnız SSH anahtarıyla bağlanılır, parola sorulmaz. Dosyanın yolu saklanır, içeriği saklanmaz.')}
+    <div class="ia-row">${fld('Sunucu', inp('host', h.host)) + fld('SSH portu', inp('port', h.port, ' inputmode="numeric"')) + fld('Linux kullanıcısı', inp('user', h.user)) + fld('Giriş', `<select data-h="giris"><option value="">SSH anahtarı</option><option value="1"${h.parolali ? ' selected' : ''}>Parola</option></select>`, 'SSH anahtarı daha güvenlidir; sunucu yöneticisi sana kullanıcı adı ve parola verdiyse Parola\'yı seç.') + (h.parolali ? ykParolaHtml() : fld('Anahtar dosyası', inp('key', h.key, ' placeholder="boşsa varsayılan anahtar"'), 'Dosyanın yolu saklanır, içeriği saklanmaz.'))}
     <button type="button" class="${b ? '' : 'go'}" data-y="baglan"${dis}>${b ? 'Yeniden kontrol et' : 'Bağlan ve kontrol et'}</button></div>
     ${yk.parmak ? `<div class="warnline">${yk.guven.degisti ? '<b>Sunucunun anahtarı değişmiş.</b> Sunucu yeniden kurulmuş olabilir ya da araya başka bir bilgisayar girmiş olabilir. Yöneticiyle doğrulamadan onaylama. Yeni' : 'Bu sunucuya ilk kez bağlanılıyor. Anahtar'} parmak izi: <code>${esc(yk.parmak)}</code><br>Sunucuda <code>ssh-keygen -lf /etc/ssh/ssh_host_${esc(yk.guven.tur)}_key.pub</code> komutunun gösterdiği değerle aynıysa onayla. <button type="button" data-y="guven">Aynı, güven</button></div>` : ''}
-    ${yk.kur ? `<div class="warnline"><p>Sunucuda yükseltme betiği yok ya da eski. Yönetici bir kez kurmalı:</p><p>1. <button type="button" data-y="betik">Betiği kaydet</button> ve sunucuya kopyala.</p><p>2. Sunucuda çalıştır:</p><code>sudo install -o root -g root -m 755 pgdbm-yukselt.sh /usr/local/sbin/pgdbm-yukselt<br>echo '${esc(h.user)} ALL=(root) NOPASSWD: /usr/local/sbin/pgdbm-yukselt' | sudo install -m 440 /dev/stdin /etc/sudoers.d/pgdbm-yukselt</code></div>` : ''}
-    ${yk.err ? `<p class="err" role="alert">${esc(yk.err)}</p>` : ''}`;
+    ${yk.kur ? `<div class="warnline"><p>Sunucuda yükseltme betiği yok ya da bu uygulamanın sürümüyle aynı değil.</p><p><button type="button" class="go" data-y="kur"${dis}>Betiği sunucuya kur</button></p><p class="dim small">${esc(h.user || 'Bu kullanıcı')} kullanıcısının sudo yetkisiyle yalnız <code>/usr/local/sbin/pgdbm-yukselt</code> dosyası yazılır. PostgreSQL'e ve veritabanlarına dokunulmaz.</p><details><summary>Sunucu yöneticisi elle kurmak isterse</summary><p>1. <button type="button" data-y="betik">Betiği kaydet</button> ve sunucuya kopyala.</p><p>2. Sunucuda çalıştır:</p><code>sudo install -o root -g root -m 755 pgdbm-yukselt.sh /usr/local/sbin/pgdbm-yukselt<br>echo '${esc(h.user)} ALL=(root) NOPASSWD: /usr/local/sbin/pgdbm-yukselt' | sudo install -m 440 /dev/stdin /etc/sudoers.d/pgdbm-yukselt</code><p class="dim small">İkinci satır sudo yetkisini yalnız bu betikle sınırlar ve parola sorulmasını kaldırır.</p></details></div>` : ''}
+    ${yk.err ? `<p class="${yk.sor === 1 ? 'dim' : 'err'}" role="alert">${esc(yk.err)}</p>` : ''}`;
   let out = sec(1, 'Sunucu', sunucu, b ? esc(`${k.sunucu} · ${k.dagitim}`) : '');
   if (b) {
     const eng = b.bulgu.filter(x => x[0] === 'engel').length, sira = Object.keys(YK_BULGU);
@@ -231,16 +246,20 @@ function ykTikla(e) {
   if (n === 'baglan') ykBaglan(); else if (n === 'liste') ykListe(true); else if (n === 'baslat') ykBaslat();
   else if (n === 'betik') save(new Blob([yk.betik], {type: 'text/x-shellscript'}), 'pgdbm-yukselt.sh');
   else if (n === 'guven') run(async () => { await api('yuk/guven', {hedef: yk.hedef, parmak: yk.parmak}); ykBaglan(); })();
+  else if (n === 'kur') run(async () => { const me = yk; me.work = 'Betik sunucuya kuruluyor…'; me.err = ''; ykDraw(); try { await ykApi('kur', {hedef: me.hedef}); } catch (e) { if (yk === me) { me.work = ''; me.err = 'Betik kurulamadı: ' + e.message; ykDraw(); } return; } if (yk === me) ykBaglan(); })();
   else if (n === 'ac') run(async () => { yk.rapor = await ykKomut('rapor', {is: v}); yk.is = await ykKomut('durum', {is: v}); ykDraw(); })();
   else ykIslem(n);
 }
 function ykDegis(e) {
   const k = e.target.dataset?.h; if (!k || !yk) return;
   if (k === 'surum') { yk.surum = e.target.value; ykDraw(); } else if (k === 'prova') yk.prova = e.target.checked;
+  else if (k === 'giris') { yk.hedef.parolali = !!e.target.value; yk.err = ''; ykDraw(); $(`[data-h=${yk.hedef.parolali ? 'parola' : 'key'}]`)?.focus(); } else if (k === 'parola') yk.parola = e.target.value;// not trimmed: a space can be part of it
   else yk.hedef[k] = k === 'port' ? Number(e.target.value) || 22 : e.target.value.trim();
 }
 $('#main').addEventListener('click', e => { if (tab === 'yukselt') ykTikla(e); });
 $('#main').addEventListener('change', e => { if (tab === 'yukselt') ykDegis(e); });
+const ykEnter = e => { if (e.key === 'Enter' && e.target.dataset?.h === 'parola') { ykDegis(e); e.currentTarget.querySelector('[data-y=surdur],[data-y=baglan]')?.click(); } };
+$('#main').addEventListener('keydown', e => { if (tab === 'yukselt') ykEnter(e); });
 // While the outage runs nobody can log in. The job is then followed, switched or taken back from the login page.
 function ykGirdi() {// logged in: go on with the job of this server, forget the one of another
   if (!MEM.yukIs) return;
@@ -250,5 +269,5 @@ function ykGiris() {
   const j = MEM.yukIs; if (!j || ykHedef(j.hedef) !== j.hedef) return;
   const d = document.createElement('div'); d.id = 'yk-giris'; $('#login').append(d);
   yk = newYk(); yk.hedef = j.hedef; yk.is = {is: j.is, d: {durum: 'calisiyor'}, adim: [], log: []};
-  d.onclick = ykTikla; d.innerHTML = loading('Süren yükseltme okunuyor…'); ykYokla();
+  d.onclick = ykTikla; d.onchange = ykDegis; d.onkeydown = ykEnter; d.innerHTML = loading('Süren yükseltme okunuyor…'); ykYokla();
 }

@@ -39,7 +39,9 @@ Menüde "Veri aktarımı". Dosyayı pencereye bırak ya da "Dosya seç" de. Dosy
 
 Menüde "Sürüm yükseltme". Debian / Ubuntu üstündeki PostgreSQL'i (10 ve üzeri) PostGIS'iyle birlikte seçtiğin daha yüksek sürüme taşır: 14.25 → 18.7 gibi yeni bir ana sürüme ya da 14.24 → 14.25 gibi aynı ana sürümün yenisine. Adres, port, veritabanları, kullanıcılar ve parolalar aynı kalır. Bağlantındaki kullanıcı superuser olmalıdır.
 
-- **1 Sunucu**: PostgreSQL bağlantısı paket kurmaya yetmez, Linux sunucusuna SSH ile de erişmek gerekir (yalnız anahtarla; parola sorulmaz). Sunucu ilk kez görülüyorsa ya da anahtarı değişmişse parmak izi gösterilir ve onayın istenir. Yönetici sunucuda bir kez yükseltme betiğini ve yalnız onu çalıştırmaya izin veren sudo satırını kurar; komutları ekran verir. Uygulamanın yeni sürümünde betik değiştiyse ekran yeniden kurulmasını ister. Bağlı olduğun veritabanı ile sunucudaki aynı değilse devam edilmez.
+- **1 Sunucu**: PostgreSQL bağlantısı paket kurmaya yetmez, Linux sunucusuna SSH ile de erişmek gerekir. "Giriş" kutusundan **SSH anahtarı** ya da **Parola** seçilir; Linux kullanıcısının sudo yetkisi olmalıdır. Sunucuda sudo parola soruyorsa aynı parola verilir. Sunucu ilk kez görülüyorsa ya da anahtarı değişmişse parmak izi gösterilir ve onayın istenir. Sunucuda yükseltme betiği yoksa ya da uygulamanın sürümüyle aynı değilse "Betiği sunucuya kur" onu yerine koyar; sunucu yöneticisi isterse elle kurar, komutları ekran verir. Bağlı olduğun veritabanı ile sunucudaki aynı değilse devam edilmez.
+  - Parola yalnız uygulama açıkken bellekte durur, hiçbir yere yazılmaz; uygulama her açıldığında ve "Çıkış"tan sonra yeniden sorulur (süren bir yükseltme varken "Çıkış" onu silmez, iş giriş ekranından izlenir). Yanlış parola kendiliğinden yeniden denenmez, böylece hesap kilitlenmez.
+  - "Parolayla SSH girişi kapalı" yazarsa sunucu yalnız anahtar kabul ediyordur.
 - **2 Ön kontrol**: hiçbir şey değiştirmez. "Engel" varsa yükseltme başlamaz; "Uyarı" bilmen gerekeni söyler (örneğin sunucu yeniden başlatma bekliyorsa ya da zamanlanmış bir iş eski sürümün yolunu kullanıyorsa).
 - **3 Hedef sürüm**: listede yalnız şu ankinden yeni sürümler vardır. "stable", postgresql.org'un o ana sürüm için yayınladığı en son kararlı sürümdür. Liste her gün postgresql.org'dan ve sunucunun paket deposundan okunur; "Sürümleri şimdi kontrol et" hemen yeniler.
 - **Güncellemeyi incele**: varolan durumu, yapılacak güncellemeyi, gereken disk alanını ve kurulacak paketleri yan yana gösterir. PostGIS paketi seçilen sürümle açılmıyorsa ya da bugünkünden eskiyse bunu söyler ve başlatmaz. "Onayla ve başlat" deyince süreç başlar.
@@ -65,7 +67,7 @@ Sağ üstteki "Çıktı al" yazdırır, PDF ya da Excel indirir (A4-A0). Excel'e
 - Bağlantılar hız için açık tutulur: boşta 5 dakika kalan kapanır; çıkışta ve yeniden bağlanırken hepsi kapanır.
 - İnceleme ekranlarındaki her sorgu READ ONLY işlemde çalışır. search_path sabittir, başka kullanıcının koyduğu tuzak fonksiyon çalışmaz.
 - Veritabanına yazan tek yer Veri aktarımıdır: yalnız seçtiğin tabloya, onayından sonra, tek işlemde. Dosyadaki değerler veri olarak gider, SQL olarak çalışmaz.
-- Sürüm yükseltme sunucuda yalnız uygulamanın içindeki sabit betiği çalıştırır; ekrandan komut yazılamaz. SSH'de parola kullanılmaz ve saklanmaz, sunucunun anahtarı onayladığından farklıysa bağlanılmaz. Parolalar günlükte görünmez, veri bu bilgisayardan geçmez.
+- Sürüm yükseltme sunucuda yalnız uygulamanın içindeki sabit betiği çalıştırır; ekrandan komut yazılamaz. SSH parolası dosyaya, günlüğe ya da komut satırına yazılmaz; sunucunun anahtarı onayladığından farklıysa bağlanılmaz. Parolalar günlükte görünmez, veri bu bilgisayardan geçmez.
 - Yalnız inceleme yapacaksan `postgres` yerine yalnız okuyan bir rol kullan (`pg_read_all_data`, `pg_monitor`); aktarım için hedef tabloya INSERT yetkisi olan bir rol yeter.
 
 ## Sınırlar
