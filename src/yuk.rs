@@ -2,8 +2,9 @@
 //! so it goes on when this window closes. This side starts it, reads its state, and makes the one test
 //! that must come from outside: can a client still reach the same address with the same login?
 //! No text of the page reaches a shell: every argument is checked here and again in the script.
-use crate::{dial, forget, key, open, ro, who, App, Conn, E, R};
+use crate::{baglan, dial, forget, gizli, key, open, ro, sor::sor, who, App, Conn, Gizli, E, R};
 use axum::{extract::State, http::HeaderMap, Json};
+use base64::{prelude::BASE64_STANDARD, Engine};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -40,7 +41,7 @@ pub struct Hedef {
 /// A Linux password and what was learned about the server while using it.
 #[derive(Clone)]
 struct Giris {
-    parola: String,
+    parola: Gizli,
     /// the server takes passwords only in its question and answer way
     soru: bool,
     /// what sudo asks the password for, too. Kept for each command: where it does not ask, the password would
@@ -73,13 +74,15 @@ pub fn unut() {
 
 const SORU: &str = "PGDBM_SSH_PAROLA";
 /// ssh.exe takes a password only from a console or from a helper program (SSH_ASKPASS). This program is that
-/// helper, too: started with a question and the password in its environment, it answers and ends.
+/// helper, too: started with a question and the password in its environment, encrypted for this Windows user, it
+/// answers and ends.
 pub fn soruldu() -> bool {
     let (Some(p), Some(q)) = (std::env::var_os(SORU), std::env::args().nth(1)) else { return false };
     if !parola_sorusu(&q) {
         std::process::exit(1);
     }
-    let _ = writeln!(std::io::stdout(), "{}", p.to_string_lossy());
+    let Some(p) = BASE64_STANDARD.decode(p.to_string_lossy().as_bytes()).ok().and_then(|b| gizli::coz(&b).ok()) else { std::process::exit(1) };
+    let _ = std::io::stdout().write_all(&[p.as_slice(), b"\n"].concat());
     true
 }
 /// Only the question for the password itself: not for a new one, a code, or whether to trust the server.
@@ -150,8 +153,12 @@ fn ssh_base(Hedef { host, port, user, key, .. }: &Hedef, g: Option<&Giris>, chec
     if let Some(g) = g {
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
         let (Some(dir), Some(name)) = (exe.parent(), exe.file_name()) else { return Err("Programın yeri okunamadı".into()) };
+        let sifreli = gizli::sifrele(g.parola.ac().as_bytes()).map_err(|e| e.to_string())?;
         // by its name from its own folder: ssh.exe does not find a helper whose path holds a letter like ğ
-        c.current_dir(dir).env("SSH_ASKPASS", format!(".\\{}", name.to_string_lossy())).env("SSH_ASKPASS_REQUIRE", "force").env(SORU, &g.parola);
+        c.current_dir(dir)
+            .env("SSH_ASKPASS", format!(".\\{}", name.to_string_lossy()))
+            .env("SSH_ASKPASS_REQUIRE", "force")
+            .env(SORU, BASE64_STANDARD.encode(sifreli));
         // -F none: the user's own ssh settings could send the environment along or go through another server.
         // One way, one attempt: a wrong password must cost one failed login, not several.
         c.args(["-F", "none", "-o", "PubkeyAuthentication=no", "-o", "NumberOfPasswordPrompts=1", "-o"]);
@@ -181,7 +188,7 @@ fn uzak(h: &Hedef, ne: &'static str, cmd: &str, gir: &[u8], secs: u64) -> R<Stri
         if let Some(g) = g.as_ref().filter(|g| g.sudo.contains(&ne)) {
             // -k: it asks even if it remembers, so the password never stays in the input for the command itself
             sudo = "sudo -k -S -p ''";
-            gir.extend(g.parola.bytes().chain(*b"\n"));
+            gir.extend(g.parola.ac().bytes().chain(*b"\n"));
         }
         c.arg(format!("export LC_ALL=C; {}", cmd.replacen("SUDO", sudo, 1)));
         let (code, out, err) = kos(c, gir, secs)?;
@@ -263,13 +270,9 @@ fn ssh_surum(v: &str) -> Option<(u32, u32)> {
 #[derive(Deserialize)]
 pub struct Parola {
     hedef: Hedef,
-    parola: String,
 }
-/// Keeps the password while the program runs. No login is asked for: during the outage there is none, see komut.
+/// Asks for the password in a window of the program's own and keeps it, encrypted, while the program runs. No login is asked for: during the outage there is none, see komut.
 pub async fn parola(Json(p): Json<Parola>) -> R<Json<Value>> {
-    if p.parola.is_empty() || p.parola.len() > 1000 || p.parola.contains(['\n', '\r', '\0']) {
-        return Err("Parola boş ya da geçersiz".into());
-    }
     // before 8.4 ssh.exe knows no helper it must ask, and would wait for a console that is not there
     let v = tokio::task::spawn_blocking(|| {
         let mut c = Command::new(sys("OpenSSH\\ssh.exe"));
@@ -284,7 +287,15 @@ pub async fn parola(Json(p): Json<Parola>) -> R<Json<Value>> {
         )
         .into());
     }
-    GIRIS.lock().unwrap().insert(p.hedef.ad(), Giris { parola: p.parola, soru: false, sudo: vec![] });
+    let metin = format!(
+        "Linux kullanıcısı: {}\n\nParola yalnız uygulama açıkken, şifreli bellekte durur. Sunucuda sudo parola isterse aynı parola verilir.",
+        p.hedef.ad()
+    );
+    let Some((_, parola)) = sor("Sunucu girişi", metin, false).await? else { return Ok(Json(json!({"vazgecti": true}))) };
+    if parola.ac().contains(['\n', '\r', '\0']) {
+        return Err("Parola geçersiz".into());
+    }
+    GIRIS.lock().unwrap().insert(p.hedef.ad(), Giris { parola, soru: false, sudo: vec![] });
     Ok(Json(json!({})))
 }
 #[derive(Deserialize)]
@@ -360,20 +371,51 @@ pub async fn guven(State(app): State<App>, h: HeaderMap, Json(g): Json<Guven>) -
     Ok(Json(json!({"tamam": true})))
 }
 
+/// The build of this Windows, "22631.4890", when its ssh.exe still has the hole of CVE-2026-83923. Microsoft
+/// closed it with the Windows updates below; a build that is not listed and older got no fix.
+fn ssh_acik(build: u32, ubr: u32) -> bool {
+    let kapali = match build {
+        17763 => 9376,
+        19044 | 19045 => 7807,
+        20348 => 5761,
+        22631 => 7652,
+        26100 if ubr >= 30000 => 33650, // Server 2025 has the build number of Windows 11 24H2, but counts on its own
+        26100 | 26200 | 26300 => 9711,
+        28000 => 3231,
+        _ => return build < 28000,
+    };
+    ubr < kapali
+}
+fn windows() -> Option<(u32, u32)> {
+    #[link(name = "advapi32")]
+    extern "system" {
+        fn RegGetValueW(k: isize, sub: *const u16, name: *const u16, flags: u32, kind: *mut u32, data: *mut std::ffi::c_void, len: *mut u32) -> i32;
+    }
+    let w = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let oku = |name: &str, flags: u32, buf: &mut [u16]| {
+        let (sub, name, mut len) = (w(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion"), w(name), std::mem::size_of_val(buf) as u32);
+        // SAFETY: both names end with 0; at most len bytes are written into buf. -2147483646 is HKEY_LOCAL_MACHINE
+        unsafe { RegGetValueW(-2147483646, sub.as_ptr(), name.as_ptr(), flags, std::ptr::null_mut(), buf.as_mut_ptr().cast(), &mut len) == 0 }
+    };
+    let (mut build, mut ubr) = ([0u16; 16], [0u16; 2]);
+    (oku("CurrentBuild", 2, &mut build) && oku("UBR", 0x10, &mut ubr)).then_some(())?; // text, number
+    let build = String::from_utf16_lossy(&build).trim_end_matches('\0').parse().ok()?;
+    Some((build, u32::from(ubr[0]) | u32::from(ubr[1]) << 16))
+}
+
 /// The script and its place, for the server's admin.
 pub async fn kurulum(State(app): State<App>, h: HeaderMap, Json(_): Json<Value>) -> R<Json<Value>> {
     who(&app, &h)?;
-    Ok(Json(json!({"betik": betik(), "yol": YOL})))
+    let eski = windows().filter(|w| ssh_acik(w.0, w.1)).map(|w| format!("{}.{}", w.0, w.1));
+    Ok(Json(json!({"betik": betik(), "yol": YOL, "windows": eski})))
 }
 
-/// What the logged in connection says about itself: superuser, which cluster, seen from which address.
-async fn ben(c: &Conn) -> R<(bool, String, String)> {
+/// What the logged in connection says about itself: which cluster, seen from which address. Every login may ask.
+async fn ben(c: &Conn) -> R<(String, String)> {
     let mut cl = open(c).await?;
-    let q = "SELECT (SELECT rolsuper FROM pg_roles WHERE rolname = current_user), host(inet_client_addr())";
+    let q = "SELECT system_identifier::text, host(inet_client_addr()) FROM pg_control_system()";
     let r = ro(&mut cl).await?.query_one(q, &[]).await?;
-    let (sup, ip) = (r.get::<_, Option<bool>>(0).unwrap_or(false), r.get::<_, Option<String>>(1).unwrap_or_default());
-    let id = if sup { ro(&mut cl).await?.query_one("SELECT system_identifier::text FROM pg_control_system()", &[]).await?.get(0) } else { String::new() };
-    Ok((sup, id, ip))
+    Ok((r.get(0), r.get::<_, Option<String>>(1).unwrap_or_default()))
 }
 fn field<'a>(out: &'a str, kind: &str, name: &str) -> &'a str {
     out.lines().find_map(|l| l.strip_prefix(kind)?.strip_prefix('\t')?.strip_prefix(name)?.strip_prefix('\t')).unwrap_or("").trim()
@@ -412,18 +454,16 @@ pub async fn komut(State(app): State<App>, h: HeaderMap, Json(k): Json<Komut>) -
         "kesinti" => cagir(&k.hedef, a(&["kesinti", &k.is]), 60).await?,
         "bilgi" | "baslat" => {
             let c = c?;
-            let (sup, id, ip) = ben(&c).await?;
+            let (id, ip) = ben(&c).await?;
             let mut out = cagir(&k.hedef, a(&["bilgi", &port]), 120).await?;
             // the shell we reached and the database we are logged in to must be one and the same cluster
             let there = field(&out, "kunye", "kimlik").to_string();
-            if !sup {
-                out += "bulgu\tengel\tYönetici değilsin\tBu ekran için PostgreSQL'e superuser bir kullanıcıyla bağlan.\n";
-            } else if there != id {
+            if there != id {
                 out += "bulgu\tengel\tFarklı sunucular\tBağlı olduğun veritabanı ile seçtiğin sunucudaki PostgreSQL aynı cluster değil.\n";
             }
             if k.komut == "baslat" {
-                if !sup || id.is_empty() || there != id {
-                    return Err("Bağlı olduğun veritabanı ile seçtiğin sunucu aynı cluster değil ya da yönetici değilsin.".into());
+                if id.is_empty() || there != id {
+                    return Err("Bağlı olduğun veritabanı ile seçtiğin sunucu aynı cluster değil.".into());
                 }
                 let env = |n: &str| std::env::var(n).unwrap_or_default();
                 let who = format!("{} (Windows), {} (Linux), {} (PostgreSQL)", env("USERNAME"), k.hedef.user, c.user);
@@ -442,6 +482,8 @@ pub async fn komut(State(app): State<App>, h: HeaderMap, Json(k): Json<Komut>) -
 /// The test from outside, on the usual address and port, with the login of this window. Everyone else is
 /// still shut out, so a failure costs nothing: the server goes back to the old cluster at once.
 async fn dene_hepsi(c: &Conn, want: &str) -> R<Vec<Value>> {
+    // the new cluster may show another certificate; ssh has just said that this is the server
+    let c = &Conn { kabul: baglan::HERHANGI.into(), ..c.clone() };
     let mut first = None;
     for i in 0..15 {
         match dial(c, key(c)).await {
@@ -454,7 +496,9 @@ async fn dene_hepsi(c: &Conn, want: &str) -> R<Vec<Value>> {
         }
     }
     let first = first.ok_or("Bağlantı kurulamadı")?;
-    let dbs = first.query("SELECT datname::text FROM pg_catalog.pg_database WHERE datallowconn ORDER BY 1", &[]).await?;
+    let dbs = first
+        .query("SELECT datname::text FROM pg_catalog.pg_database WHERE datallowconn AND pg_catalog.has_database_privilege(oid, 'CONNECT') ORDER BY 1", &[])
+        .await?;
     let mut out = vec![];
     for d in dbs {
         let one = Conn { db: d.get(0), ..c.clone() };
@@ -464,10 +508,15 @@ async fn dene_hepsi(c: &Conn, want: &str) -> R<Vec<Value>> {
         if v != want {
             return Err(format!("{}: beklenen sürüm {want}, gelen {v}", one.db).into());
         }
-        // a write that is never kept
-        let tx = cl.transaction().await?;
-        tx.batch_execute("CREATE TEMP TABLE pgdbm_deneme (x int); INSERT INTO pgdbm_deneme VALUES (1)").await?;
-        tx.rollback().await?;
+        // this login can only read, so it reads; that the new server takes writes is tried on the server itself (k_ac)
+        let tx = ro(&mut cl).await?;
+        let q = "SELECT format('SELECT 1 FROM %I.%I LIMIT 1', n.nspname, c.relname) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+                 WHERE c.relkind = 'r' AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema' AND NOT c.relrowsecurity
+                   AND has_schema_privilege(n.oid, 'USAGE') AND has_table_privilege(c.oid, 'SELECT') ORDER BY c.relpages DESC LIMIT 5";
+        for t in tx.query(q, &[]).await? {
+            tx.query(t.get::<_, &str>(0), &[]).await?;
+        }
+        drop(tx);
         out.push(json!({"db": one.db, "surum": v, "postgis": gis}));
     }
     Ok(out)
@@ -486,12 +535,23 @@ pub async fn dene(State(app): State<App>, h: HeaderMap, Json(d): Json<Dene>) -> 
     }
     match dene_hepsi(&c, field(&st, "d", "yeni")).await {
         Ok(v) => {
-            cagir(&d.hedef, vec!["ac".into(), d.is], 60).await?;
+            cagir(&d.hedef, vec!["ac".into(), d.is], 600).await?; // tries a write in every database first
             Ok(Json(json!({"tamam": true, "dbs": v})))
         }
         Err(e) => {
             cagir(&d.hedef, vec!["test_hatasi".into(), d.is], 600).await?;
             Ok(Json(json!({"tamam": false, "neden": e.0})))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn eski_windows_ssh() {
+        use super::ssh_acik as a;
+        assert!(a(22631, 4890) && a(22631, 7651) && a(22621, 9999) && a(26100, 9710) && a(26100, 32000) && a(19045, 1));
+        assert!(!a(22631, 7652) && !a(26100, 9711) && !a(26100, 33650) && !a(28000, 3231) && !a(29000, 1));
+        assert!(super::windows().is_some_and(|w| w.0 > 10000));
     }
 }

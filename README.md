@@ -1,6 +1,6 @@
 # pgdbmanager
 
-PostgreSQL için Windows masaüstü aracı. İnceleme ekranları veritabanını **yalnız okur**; veritabanına yalnız **Veri aktarımı** ekranı, sen onaylayınca yazar. **Sürüm yükseltme** ekranı PostgreSQL'i Linux sunucusunda yeni sürüme taşır; her kritik adımı ayrı onayla yapar.
+PostgreSQL için Windows masaüstü aracı. İnceleme ekranları veritabanını **yalnız okur**; veritabanına yalnız **Veri aktarımı** ekranı, sen onaylayınca yazar. **Sürüm yükseltme** ekranı PostgreSQL'i Linux sunucusunda yeni sürüme taşır; her kritik adımı ayrı onayla yapar. Uygulama `postgres` ile çalışmaz: `dbmanager_user` yalnız okur, `dbmanager_aktarim` yalnız tek tek yetki verilen tablolara yazar.
 
 pgAdmin ve DBeaver'da olmayan ya da zahmetli olan işlere odaklanır:
 
@@ -12,7 +12,7 @@ pgAdmin ve DBeaver'da olmayan ya da zahmetli olan işlere odaklanır:
 - **Sürüm yükseltme**: Debian / Ubuntu üstündeki PostgreSQL'i PostGIS'iyle birlikte daha yeni bir ana sürüme taşır. Sürüm listesi her gün postgresql.org'dan ve sunucunun paket deposundan (apt.postgresql.org) okunur; yalnız şu ankinden yeni ve gerçekten kurulabilen sürümler çıkar. Tam yedek alınıp açılarak denenir, yeni sürüm boş bir porta kurulur, veri taşınır, şema, yetkiler ve her satır iki tarafta karşılaştırılır. Tek bir açıklanamayan fark varsa geçiş yapılmaz. Geçişten sonra adres, port, veritabanları, kullanıcılar ve parolalar aynıdır; eski sürüm silinmez, "Geri dön" ile geri gelir.
 - **Hızlı bul** (Ctrl+K): tablo adını yaz, kayıtlarına, diyagramına ya da katalog satırına git.
 - Her ekran **yazdırılır**, **PDF** ya da **Excel** olarak iner (A4–A0).
-- Tapu (`tk_` ile başlayan) ve Netcad Dashboards tabloları baştan gizlidir; sol menüdeki "Tablolara dahil et" grubundan ayrı ayrı açılır. Netcad Dashboards listesi `src/app.js` içindeki `NDN`'dedir; bir tablo yalnız bu adlardan en az 5'ini barındıran şemadaysa gruba girer.
+- Tapu (`tk_` ile başlayan) ve Netcad Dashboards tabloları baştan gizlidir; Tablo kataloğunun üstündeki kutularla ayrı ayrı açılır. Netcad Dashboards listesi `src/app.js` içindeki `NDN`'dedir; bir tablo yalnız bu adlardan en az 5'ini barındıran şemadaysa gruba girer.
 
 Ekranların kullanıcı anlatımı: [docs/KULLANIM.md](docs/KULLANIM.md). Exe ile birlikte `OKU.txt` adıyla dağıtılır.
 
@@ -42,27 +42,29 @@ cargo run                    # geliştirme sürümü
 cargo build --release        # dağıtım exe'si: target\release\pgdbmanager.exe
 ```
 
-İki sürüm de yönetici izni istemez; uygulama sistemde bir şey değiştirmez. Son bağlantı bilgisi (parola hariç) ve diyagram yerleşimi `%LOCALAPPDATA%\pgdbmanager\ayar.json` dosyasında durur.
+İki sürüm de yönetici izni istemez; uygulama sistemde bir şey değiştirmez. Son bağlantı bilgisi (parola hariç) ve diyagram yerleşimi `%LOCALAPPDATA%\pgdbmanager\ayar.bin` dosyasında, Windows hesabına bağlı şifreyle (DPAPI) durur.
 
-Dağıtım paketi: `target\release\pgdbmanager.exe` + `docs\KULLANIM.md` (adı `OKU.txt`). Yeni sürümde bu iki dosya `pgdbmanager-0.1.0` klasöründe zip'lenir ve `dist\` klasöründeki paketin yerine konur. Aynı dosyalar denemek için `dist\pgdbmanager-0.1.0\` klasörüne açık olarak da konur; bu klasör yalnız yerelde kalır, depoya girmez.
+Dağıtım paketi: `target\release\pgdbmanager.exe` + `docs\KULLANIM.md` (adı `OKU.txt`). Yeni sürümde bu iki dosya `pgdbmanager-0.1.0` klasöründe zip'lenir ve `dist\` klasöründeki paketin yerine konur.
 
 ## Test
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File tests\run.ps1           # güvenlik + aktarım + silme testleri
-powershell -ExecutionPolicy Bypass -File tests\run.ps1 -Ekran    # ek olarak her ekranın görüntüsü (tests\.calisma)
+powershell -ExecutionPolicy Bypass -File tests\run.ps1 -Ekran    # ek olarak her ekranın görüntüsü (tests\.calisma-ekran)
 ```
 
-`run.ps1` 55432 portunda geçici bir PostgreSQL kümesi kurar, `tests\*.sql` ile doldurur, uygulamanın geliştirme sürümünü açar ve sayfayı DevTools (9333) üstünden sürer. İş bitince kümeyi siler. Gerçek bir veritabanına bağlanmaz. PostgreSQL başka yerdeyse: `-PgBin "D:\pg\bin"`.
+`run.ps1` dört test dosyasını yan yana koşar (yalnız biri için `-Tek imp`). Her biri kendi geçici PostgreSQL kümesini kurar (55432'den başlayan portlar), `tests\*.sql` ile doldurur, uygulamanın geliştirme sürümünü açar ve sayfayı DevTools (9340'tan başlayan portlar) üstünden sürer. İş bitince kümeyi siler. Gerçek bir veritabanına bağlanmaz. PostgreSQL başka yerdeyse: `-PgBin "D:\pg\bin"`.
 
 | Dosya | Ne yapar |
 |---|---|
 | `tests/demo.sql`, `tk.sql`, `nd.sql`, `big.sql` | Örnek şema: zincirleme silme, tapu ve Netcad Dashboards tabloları, 250 tablo |
 | `tests/evil.sql` | Tuzaklar: zehirli tablo/kolon adları, kötü cast, operatör, fonksiyon |
+| `tests/yetki.mjs` | Kullanıcılar ve parolalar: yönetici girişinin reddi, ilk kurulum, tablo tablo yazma yetkisi, parolayı açık isteyen sahte sunucu, günlükte ve diskte parola araması |
+| `tests/pencere.mjs` | Testlerin parola penceresini bir insan gibi doldurması |
 | `tests/sec.mjs` | SQL injection, XSS, CSP, ağ kilidi; sayfalama, sıralama, üst kayıtlar, önbellek, Excel; gerçek silme ile tahmini karşılaştırır, geri alma betiğini dener |
 | `tests/sec2.mjs` | Salt okur rol, kilitli tablo, yazdırma, filtre, büyük diyagram baskısı |
 | `tests/imp.mjs`, `tests/fx/` | Veri aktarımı: her dosya türü ekrandan aktarılır, tablo psql ile geri okunur. Koordinat dönüşümü, Z, delikli alan, sıra düzeltme, çakışma, salt okur rol, zehirli adlar |
-| `tests/yukselt.sh`, `yukselt.sql` | Sürüm yükseltme betiği. `run.ps1` bunu koşmaz: systemd'li, tek kullanımlık bir Debian / Ubuntu ister. Kendi küçük kümelerini kurar, senaryoları yan yana şeritlerde koşar. `hepsi`: hedefte yapılan her tür değişiklik yakalanır; her adımda hata, her aşamada elektrik kesintisi, öldürülen iş, dolan disk, araya giren sistem güncellemesi denenir ve sonunda sunucu iş öncesiyle karşılaştırılır. `matris`: her kaynak sürümden her üst sürüme gidiş ve dönüş |
+| `tests/yukselt.sh`, `yukselt.sql` | Sürüm yükseltme betiği. `run.ps1` bunu koşmaz: systemd'li, tek kullanımlık bir Debian / Ubuntu ister. Kendi küçük kümelerini kurar, senaryoları yan yana şeritlerde koşar. `hepsi`: hedefte yapılan her tür değişiklik yakalanır; her adımda hata, her aşamada elektrik kesintisi, öldürülen iş, dolan disk, araya giren sistem güncellemesi, veritabanına tuzak kuran kullanıcı denenir ve sonunda sunucu iş öncesiyle karşılaştırılır. `matris`: her kaynak sürümden her üst sürüme gidiş ve dönüş |
 | `tests/shot.mjs` | Ekran görüntüleri ve örnek PDF'ler |
 
 Her PR'dan önce `tests\run.ps1` geçmeli. GitHub Actions her push'ta biçim, clippy ve derlemeye bakar (arayüz testi orada koşmaz).
@@ -71,6 +73,10 @@ Her PR'dan önce `tests\run.ps1` geçmeli. GitHub Actions her push'ta biçim, cl
 
 ```
 src/main.rs       HTTP uçları (axum), bağlantı, oturum, sayfa + CSP
+src/baglan.rs     Bağlantı kapısı: parolayı açık isteyen sunucuya vermez, TLS sertifikasını tanır
+src/gizli.rs      Parolalar bellekte şifreli, ayar dosyaları DPAPI ile
+src/yetki.rs      İki kısıtlı kullanıcı: ilk kurulum, tablo tablo yazma yetkisi
+src/sor.rs        Yönetici ve Linux parolasının yazıldığı küçük pencere; sayfa bu parolaları görmez
 src/window.rs     Pencere (tao + wry/WebView2), PDF basımı
 src/impact.rs     Bağımlılık sorgusu: FK zinciri ve eşleşen kayıtlar
 src/tools.rs      Raporlar, yetim kayıt, geometri denetimi, yapı listesi
@@ -81,6 +87,7 @@ src/index.html    Pencere düzeni ve stiller
 src/app.js        Ekranlar, metadata okuma, diyagram ve kullanıcı işlemleri
 src/import.js     Dosya okuyucular: CSV, XLSX, Shapefile, GeoJSON, KML, zip; tip ve koordinat tahmini
 src/aktar.js      Veri aktarımı ekranı
+src/yetki.js      İlk kurulum ve yetki pencereleri
 src/yukselt.js    Sürüm yükseltme ekranı
 server/pgdbm-yukselt.sh  Yükseltmenin kendisi: sunucuda çalışan tek betik, exe'nin içine gömülür
 build.rs          Manifest (yönetici izni istemez) ve ikon
@@ -94,12 +101,14 @@ Hız: bağlantılar oturum boyunca havuzda tutulur (veritabanı başına en çok
 
 Bu kurallar güvenlik için. Bozan değişiklik birleşmez.
 
-1. **İnceleme salt okur.** Veri aktarımı dışındaki her sorgu `READ ONLY` işlemde, sabit `search_path` ile çalışır. Yazan tek yer `src/imp.rs`'tir: ayrı bir bağlantıda, yalnız kullanıcının seçtiği tabloya, onay penceresinden sonra ve tek işlemde yazar. `src/yuk.rs` veritabanına kalıcı bir şey yazmaz (geçişteki yazma denemesi geçici tabloda yapılır ve geri alınır); sunucudaki işi `server/pgdbm-yukselt.sh` yapar ve yalnız oradaki sabit komutlar çağrılabilir. Başka bir uca yazma eklenmez.
+1. **İnceleme salt okur.** Veri aktarımı dışındaki her sorgu `READ ONLY` işlemde, sabit `search_path` ile ve yazamayan bir kullanıcıyla çalışır. Yazan tek yer `src/imp.rs`'tir: `dbmanager_aktarim` ile, ayrı bir bağlantıda, yalnız kullanıcının seçtiği tabloya, onay penceresinden sonra ve tek işlemde yazar. `src/yuk.rs` veritabanına kalıcı bir şey yazmaz (geçişte yalnız okuyarak dener; yazma denemesini sunucudaki betik geçici tabloda yapar ve geri alır); sunucudaki işi `server/pgdbm-yukselt.sh` yapar ve yalnız oradaki sabit komutlar çağrılabilir. Başka bir uca yazma eklenmez.
 2. **Elle SQL girişi yok.** Ekrandan yalnız tablo OID'si, kolon adı ve değer gelir. Değerler parametre olarak bağlanır, adlar `quote_ident` ile yazılır. Aktarımda dosya satırları `COPY` ile veri olarak gider; tip adı sabit listeden seçilir.
-3. **CSP.** `main.rs`, `app.js`, `import.js`, `aktar.js` ve `yukselt.js` içeriğini sayfaya tek bir nonce ile ekler. Satır içi olay (`onclick="…"`) yazılmaz, resim yalnız `data:` olur, dışarıya istek çıkmaz.
+3. **CSP.** `main.rs`, `app.js`, `import.js`, `yetki.js`, `aktar.js` ve `yukselt.js` içeriğini sayfaya tek bir nonce ile ekler. Satır içi olay (`onclick="…"`) yazılmaz, resim yalnız `data:` olur, dışarıya istek çıkmaz.
 4. **Port yok.** Uygulama dinleyen soket açmaz.
 5. **Yükseltme eskiyi bozmaz.** Eski kümenin veri dizini silinmez, taşınmaz, üzerine yazılmaz; `pg_upgrade --link` / `--swap` kullanılmaz. Yedek açılıp denenmeden kurulum başlamaz. Açıklanamayan tek fark geçişi durdurur ve bunu geçmenin yolu yoktur. Hata nerede olursa olsun sunucu kendiliğinden işlem öncesindeki hâline döner; yeni bir adım ekleyen, `tests/yukselt.sh` içindeki adım listesine de ekler. Parola günlüğe ve komut satırına yazılmaz.
 6. Tapu ve Netcad Dashboards tabloları ekranda gizli olsa da bağımlılık hesabına girer.
+7. **`postgres` günlük kullanıma girmez.** Yönetici girişi yalnız `src/yetki.rs`'te, ilk kurulum ve tablo yetkisi için alınır; kendi bağlantısında sabit komutlar çalışır, bağlantı kapanır. Yönetici ve Linux parolası yalnız `src/sor.rs` penceresinde yazılır, sayfadan geçmez (WebView2 kopyasını tutar). Parola `Gizli` tipinde taşınır; dosyaya, günlüğe, hata metnine ve komut satırına girmez. Yeni bir uç yönetici yetkisi istemez.
+8. **Metadata kurumundur.** Hiçbir yere gönderilmez, diskte şifreli durur; gerçek kurum dosyası, tablo ya da kolon adı teste ve depoya konmaz.
 
 ## Birlikte çalışma
 

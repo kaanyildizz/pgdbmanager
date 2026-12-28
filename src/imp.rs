@@ -5,7 +5,7 @@
 //! INSERT ... SELECT inside one transaction: all rows arrive or none.
 //! No SQL text comes from the page. Names are quoted, types come from a fixed list or from the
 //! catalog, values travel through COPY or as parameters.
-use crate::{dial, key, lit, open, qi, ro, who, App, E, R};
+use crate::{dial, key, lit, open, qi, ro, who, yazan, App, E, R};
 use axum::{extract::State, http::HeaderMap, Json};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -199,10 +199,19 @@ async fn target<C: GenericClient>(c: &C, oid: u32, gis: &Option<String>) -> R<Ta
         .collect();
     let mut geoms = vec![];
     if let Some(p) = gis {
-        let q = format!(
-            "SELECT f_geometry_column::text, upper(type::text), srid, coord_dimension, false FROM {p}.geometry_columns WHERE f_table_schema = $1::text AND f_table_name = $2::text
-             UNION ALL SELECT f_geography_column::text, upper(type::text), srid, coord_dimension, true FROM {p}.geography_columns WHERE f_table_schema = $1::text AND f_table_name = $2::text"
-        );
+        // PostGIS lists only the tables this user may read already; for the others the column's own type says it
+        let q = if head.get(3) {
+            format!(
+                "SELECT f_geometry_column::text, upper(type::text), srid, coord_dimension, false FROM {p}.geometry_columns WHERE f_table_schema = $1::text AND f_table_name = $2::text
+                 UNION ALL SELECT f_geography_column::text, upper(type::text), srid, coord_dimension, true FROM {p}.geography_columns WHERE f_table_schema = $1::text AND f_table_name = $2::text"
+            )
+        } else {
+            format!(
+                "SELECT a.attname::text, upper({p}.postgis_typmod_type(a.atttypmod)), coalesce({p}.postgis_typmod_srid(a.atttypmod), 0), coalesce({p}.postgis_typmod_dims(a.atttypmod), 2), y.typname = 'geography'
+                 FROM pg_attribute a JOIN pg_type y ON y.oid = a.atttypid WHERE a.attrelid = format('%I.%I', $1::text, $2::text)::regclass AND a.attnum > 0 AND NOT a.attisdropped
+                   AND y.oid IN ('{p}.geometry'::regtype, '{p}.geography'::regtype) ORDER BY a.attnum"
+            )
+        };
         for r in c.query(&q, &[&nsp, &rel]).await? {
             geoms.push(GCol { name: r.get(0), gtype: r.get(1), srid: r.get(2), dims: r.get(3), geog: r.get(4) });
         }
@@ -214,7 +223,8 @@ async fn target<C: GenericClient>(c: &C, oid: u32, gis: &Option<String>) -> R<Ta
                ARRAY(SELECT a.attname::text FROM unnest(k.confkey) WITH ORDINALITY u(n, o) JOIN pg_attribute a ON a.attrelid = k.confrelid AND a.attnum = u.n ORDER BY o),
                ARRAY(SELECT format_type(a.atttypid, NULL) FROM unnest(k.confkey) WITH ORDINALITY u(n, o) JOIN pg_attribute a ON a.attrelid = k.confrelid AND a.attnum = u.n ORDER BY o)
              FROM pg_constraint k JOIN pg_class p ON p.oid = k.confrelid JOIN pg_namespace n ON n.oid = p.relnamespace
-             WHERE k.contype = 'f' AND k.conrelid = $1 AND has_table_privilege(p.oid, 'SELECT') ORDER BY k.conname",
+             WHERE k.contype = 'f' AND k.conrelid = $1 AND has_schema_privilege(n.oid, 'USAGE')
+               AND NOT EXISTS (SELECT FROM unnest(k.confkey) u(n) WHERE NOT has_column_privilege(p.oid, u.n, 'SELECT')) ORDER BY k.conname",
             &[&oid],
         )
         .await?
@@ -222,6 +232,41 @@ async fn target<C: GenericClient>(c: &C, oid: u32, gis: &Option<String>) -> R<Ta
         .map(|r| TFk { name: r.get(0), parent: r.get(1), cc: r.get(2), pc: r.get(3), pcast: r.get(4) })
         .collect();
     Ok(Target { nsp, rel, cols, geoms, fks, can_insert: head.get(2), can_select: head.get(3) })
+}
+
+/// What this file needs on a table to write to it, as GRANT commands for the import user. Run by an admin.
+/// Its parents are only looked at, and only their key columns: the check names rows that have no parent.
+pub async fn haklar(tx: &Transaction<'_>, oid: u32, update: bool, truncate: bool) -> R<Vec<String>> {
+    let kim = crate::yetki::YAZAN;
+    let t = target(tx, oid, &None).await?;
+    let r = tx.query_one("SELECT relrowsecurity, current_setting('server_version_num')::int4 FROM pg_class WHERE oid = $1", &[&oid]).await?;
+    if r.get(0) && !onarildi(r.get(1)) {
+        return Err(
+            "Bu tabloda satır güvenliği (RLS) var ve sunucunun sürümünde ON CONFLICT bunu aşabiliyor (CVE-2026-120154). Önce PostgreSQL güncellenmeli.".into(),
+        );
+    }
+    let mut v = vec![
+        format!("GRANT USAGE ON SCHEMA {} TO {kim}", qi(&t.nsp)),
+        format!("GRANT SELECT, INSERT{}{} ON TABLE {} TO {kim}", if update { ", UPDATE" } else { "" }, if truncate { ", TRUNCATE" } else { "" }, t.name()),
+    ];
+    for c in t.cols.iter().filter(|c| c.seq != 0) {
+        if let Some((name, ..)) = seq_state(tx, c.seq).await? {
+            v.push(format!("GRANT USAGE, SELECT, UPDATE ON SEQUENCE {name} TO {kim}"));
+            // UPDATE: setval
+        }
+    }
+    let q = "SELECT DISTINCT format('GRANT USAGE ON SCHEMA %I TO ', n.nspname), format('GRANT SELECT (%s) ON TABLE %I.%I TO ',
+               (SELECT string_agg(quote_ident(attname), ', ' ORDER BY attnum) FROM pg_attribute WHERE attrelid = p.oid AND attnum = ANY (k.confkey)), n.nspname, p.relname)
+             FROM pg_constraint k JOIN pg_class p ON p.oid = k.confrelid JOIN pg_namespace n ON n.oid = p.relnamespace WHERE k.contype = 'f' AND k.conrelid = $1 AND k.confrelid <> $1";
+    for r in tx.query(q, &[&oid]).await? {
+        v.extend([r.get::<_, String>(0) + kim, r.get::<_, String>(1) + kim]);
+    }
+    Ok(v)
+}
+/// Servers of November 2026 and later: the release that closed CVE-2026-120154.
+fn onarildi(pg: i32) -> bool {
+    let (major, minor) = (pg / 10_000, pg % 10_000);
+    major >= 19 || [(18, 7), (17, 12), (16, 16), (15, 20), (14, 25)].iter().any(|(a, b)| major == *a && minor >= *b)
 }
 
 /// Sequence as it stands: name, step, start, last value handed out (None if never used or not readable).
@@ -239,7 +284,8 @@ pub struct Info {
 }
 /// What the page needs before a file is sent: where a new table may go, and what an existing table expects.
 pub async fn info(State(app): State<App>, h: HeaderMap, Json(q): Json<Info>) -> R<Json<Value>> {
-    let mut cl = open(&who(&app, &h)?.1).await?;
+    let c = yazan(&app, &h)?.1;
+    let mut cl = open(&c).await?;
     let tx = ro(&mut cl).await?;
     let gis = ext(&tx, "postgis").await?;
     let schemas: Vec<Value> = tx
@@ -252,7 +298,19 @@ pub async fn info(State(app): State<App>, h: HeaderMap, Json(q): Json<Info>) -> 
         .iter()
         .map(|r| json!({"name": r.get::<_, String>(0), "create": r.get::<_, bool>(1)}))
         .collect();
-    let mut out = json!({"gis": gis.is_some(), "schemas": schemas,
+    // what was given to this user so far, its own tables aside
+    let yaz: Vec<String> = tx
+        .query(
+            "SELECT format('%I.%I', n.nspname, c.relname) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+             WHERE c.relkind IN ('r', 'p') AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema' AND c.relowner <> current_user::regrole
+               AND has_table_privilege(c.oid, 'INSERT') AND NOT has_table_privilege('public', c.oid, 'INSERT') ORDER BY 1",
+            &[],
+        )
+        .await?
+        .iter()
+        .map(|r| r.get(0))
+        .collect();
+    let mut out = json!({"gis": gis.is_some(), "schemas": schemas, "user": c.user, "yaz": yaz,
         "pg": tx.query_one("SELECT current_setting('server_version_num')::int4", &[]).await?.get::<_, i32>(0)});
     if q.table != 0 {
         let t = target(&tx, q.table, &gis).await?;
@@ -274,7 +332,8 @@ pub async fn info(State(app): State<App>, h: HeaderMap, Json(q): Json<Info>) -> 
                         None
                     };
                     let behind = inc > 0 && max.is_some_and(|m| m > last.unwrap_or(start - inc));
-                    v["seq"] = json!({"name": name, "last": last, "max": max, "behind": behind});
+                    let ok: bool = tx.query_one("SELECT has_sequence_privilege($1::oid, 'UPDATE')", &[&c.seq]).await?.get(0);
+                    v["seq"] = json!({"name": name, "last": last, "max": max, "behind": behind, "ok": ok});
                 }
             }
             cols.push(v);
@@ -287,7 +346,9 @@ pub async fn info(State(app): State<App>, h: HeaderMap, Json(q): Json<Info>) -> 
             }
             geoms.push(v);
         }
-        out["target"] = json!({"oid": q.table, "name": t.name(), "cols": cols, "geoms": geoms, "insert": t.can_insert, "select": t.can_select});
+        let r = tx.query_one("SELECT has_table_privilege($1::oid, 'UPDATE'), has_table_privilege($1::oid, 'TRUNCATE')", &[&q.table]).await?;
+        out["target"] = json!({"oid": q.table, "name": t.name(), "cols": cols, "geoms": geoms, "insert": t.can_insert, "select": t.can_select,
+            "update": r.get::<_, bool>(0), "truncate": r.get::<_, bool>(1)});
     }
     Ok(Json(out))
 }
@@ -320,7 +381,7 @@ pub struct Begin {
 /// Open the connection of this import and make the staging table: n = row number in the file,
 /// g = geometry the page read (hex EWKB), c1.. = the cells as text.
 pub async fn begin(State(app): State<App>, h: HeaderMap, Json(b): Json<Begin>) -> R<Json<Value>> {
-    let (tok, c) = who(&app, &h)?;
+    let (tok, c) = yazan(&app, &h)?;
     if b.cols > MAX_COLS {
         return Err(format!("Dosyada {} kolon var; en çok {MAX_COLS} kolon aktarılır.", b.cols).into());
     }
@@ -1231,7 +1292,11 @@ pub async fn run(State(app): State<App>, h: HeaderMap, Json(plan): Json<Plan>) -
             }
         }
     }
-    let r = tx.query_one(&b.insert(&p)?, &b.params()).await?;
+    let r = tx.query_one(&b.insert(&p)?, &b.params()).await.map_err(|e| {
+        let izin = e.code() == Some(&tokio_postgres::error::SqlState::INSUFFICIENT_PRIVILEGE);
+        let E(m) = E::from(e);
+        E(if izin { format!("{m} — Tablonun tetikleyicisi başka bir tabloya yazıyor olabilir; o tabloya da yetki gerekir.") } else { m })
+    })?;
     let (fresh, updated): (i64, i64) = (r.get(0), r.get(1));
     match &b.tgt {
         None => {

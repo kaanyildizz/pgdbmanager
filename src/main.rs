@@ -2,10 +2,14 @@
 #![windows_subsystem = "windows"]
 //! No network port is opened. The window talks to this code inside the process.
 //! No SQL text ever comes from the page: only table ids, column names (checked) and bound values.
+mod baglan;
+mod gizli;
 mod imp;
 mod impact;
+mod sor;
 mod tools;
 mod window;
+mod yetki;
 mod yuk;
 
 use axum::{
@@ -15,6 +19,7 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
+use gizli::Gizli;
 use impact::{rels, Impact, Pick};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -24,7 +29,7 @@ use std::{
     sync::{Arc, LazyLock, Mutex},
     time::{Duration, Instant},
 };
-use tokio_postgres::{config::SslMode, Client, Config, IsolationLevel, Transaction};
+use tokio_postgres::{Client, IsolationLevel, Transaction};
 
 pub struct E(String);
 pub type R<T> = Result<T, E>;
@@ -35,6 +40,9 @@ impl From<String> for E {
 }
 impl From<tokio_postgres::Error> for E {
     fn from(e: tokio_postgres::Error) -> Self {
+        if let Some(m) = baglan::neden(&e) {
+            return E(m);
+        }
         if let Some(d) = e.as_db_error() {
             return E([Some(d.message()), d.detail(), d.hint()].into_iter().flatten().collect::<Vec<_>>().join(" — "));
         }
@@ -67,13 +75,24 @@ struct Conn {
     host: String,
     port: u16,
     user: String,
-    password: String,
+    password: Gizli,
     db: String,
     ssl: String,
+    /// a changed certificate the user has seen and accepted, or baglan::HERHANGI
+    #[serde(default)]
+    kabul: String,
+    /// an admin's login: not without TLS
+    #[serde(skip)]
+    tls_sart: bool,
+}
+/// The login of the review screens, which can only read, and the one of Veri aktarımı.
+struct Oturum {
+    oku: Conn,
+    yaz: Option<Conn>,
 }
 
 /// Token -> login. Lives in memory only, never on disk.
-type App = Arc<Mutex<HashMap<String, Conn>>>;
+type App = Arc<Mutex<HashMap<String, Oturum>>>;
 
 pub fn token() -> R<String> {
     let mut b = [0u8; 16];
@@ -161,21 +180,7 @@ async fn open(c: &Conn) -> R<Pooled> {
 
 /// Always a new connection: login and database switch must check the password on the server.
 async fn dial(c: &Conn, key: String) -> R<Pooled> {
-    let mut cfg = Config::new();
-    cfg.host(&c.host).port(c.port).user(&c.user).password(&c.password).dbname(&c.db);
-    cfg.application_name("pgdbmanager").connect_timeout(Duration::from_secs(10));
-    // a firewall that drops quiet connections must not leave the next click hanging
-    cfg.keepalives(true).keepalives_idle(Duration::from_secs(30));
-    cfg.ssl_mode(match c.ssl.as_str() {
-        "disable" => SslMode::Disable,
-        "prefer" => SslMode::Prefer,
-        _ => SslMode::Require,
-    });
-    let lax = c.ssl != "verify";
-    let tls = native_tls::TlsConnector::builder().danger_accept_invalid_certs(lax).danger_accept_invalid_hostnames(lax).build().map_err(|e| e.to_string())?;
-    let (cl, conn) = cfg.connect(postgres_native_tls::MakeTlsConnector::new(tls)).await?;
-    tokio::spawn(conn);
-    Ok(Pooled { key, c: Some(cl), _turn: None })
+    Ok(Pooled { key, c: Some(baglan::baglan(c).await?), _turn: None })
 }
 
 /// Every query runs in here: one snapshot, READ ONLY, kind to a busy server.
@@ -196,8 +201,14 @@ async fn ro(c: &mut Client) -> R<Transaction<'_>> {
 
 fn who(app: &App, h: &HeaderMap) -> R<(String, Conn)> {
     let t = h.get("x-token").and_then(|v| v.to_str().ok()).unwrap_or("");
-    let c = app.lock().unwrap().get(t).cloned();
+    let c = app.lock().unwrap().get(t).map(|o| o.oku.clone());
     c.map(|c| (t.to_string(), c)).ok_or_else(|| E("Oturum yok. Tekrar bağlan.".into()))
+}
+/// The login that may write: only for Veri aktarımı.
+fn yazan(app: &App, h: &HeaderMap) -> R<(String, Conn)> {
+    let (t, _) = who(app, h)?;
+    let c = app.lock().unwrap().get(&t).and_then(|o| o.yaz.clone());
+    c.map(|c| (t, c)).ok_or_else(|| E("Aktarım kullanıcısı gerekli.".into()))
 }
 
 async fn json_sql(c: &Conn, sql: &str) -> R<Response> {
@@ -208,11 +219,11 @@ async fn json_sql(c: &Conn, sql: &str) -> R<Response> {
 
 async fn connect(State(app): State<App>, Json(c): Json<Conn>) -> R<Json<Value>> {
     forget();
-    dial(&c, key(&c)).await?;
+    yetki::yalniz_okur(&*dial(&c, key(&c)).await?, &c.user).await?;
     let t = token()?;
     let mut m = app.lock().unwrap();
     m.clear(); // one window, one login
-    m.insert(t.clone(), c);
+    m.insert(t.clone(), Oturum { oku: c, yaz: None });
     Ok(Json(json!({"token": t})))
 }
 
@@ -224,8 +235,11 @@ async fn switch(State(app): State<App>, h: HeaderMap, Json(q): Json<Db>) -> R<Js
     let (t, mut c) = who(&app, &h)?;
     c.db = q.db;
     forget();
-    dial(&c, key(&c)).await?;
-    app.lock().unwrap().insert(t, c);
+    yetki::yalniz_okur(&*dial(&c, key(&c)).await?, &c.user).await?;
+    if let Some(o) = app.lock().unwrap().get_mut(&t) {
+        o.yaz = o.yaz.take().map(|y| Conn { db: c.db.clone(), ..y });
+        o.oku = c;
+    }
     Ok(Json(json!({})))
 }
 async fn logout(State(app): State<App>, h: HeaderMap, Json(o): Json<Value>) -> R<Json<Value>> {
@@ -253,15 +267,21 @@ async fn schema(State(app): State<App>, h: HeaderMap, Json(_): Json<Value>) -> R
     Ok(out)
 }
 
-/// What the page keeps between runs: last login without the password, diagram layouts, metadata
-/// links. One small JSON file next to the web data. The window itself is in private mode and
-/// keeps nothing, so without this file every start would begin from zero.
+/// What the page keeps between runs: last login without the password, diagram layouts, metadata links. These
+/// are the names of an institution's tables, so the file is encrypted for this Windows user. The window itself
+/// is in private mode and keeps nothing, so without this file every start would begin from zero.
 const MEM_MAX: usize = 4 << 20;
 fn mem_file() -> std::path::PathBuf {
-    window::data_dir().join("ayar.json")
+    window::data_dir().join("ayar.bin")
 }
 async fn mem_get() -> Response {
-    let s = std::fs::read_to_string(mem_file()).ok().filter(|s| serde_json::from_str::<Value>(s).is_ok_and(|v| v.is_object()));
+    let acik = window::data_dir().join("ayar.json"); // as older versions kept it: readable by anyone who gets the file
+    if let Ok(s) = std::fs::read_to_string(&acik) {
+        if mem_file().exists() || gizli::dosya_yaz(&mem_file(), &s).is_ok() {
+            let _ = std::fs::remove_file(&acik);
+        }
+    }
+    let s = gizli::dosya_oku(&mem_file()).filter(|s| serde_json::from_str::<Value>(s).is_ok_and(|v| v.is_object()));
     ([(header::CONTENT_TYPE, "application/json")], s.unwrap_or_else(|| "{}".into())).into_response()
 }
 async fn mem_put(Json(v): Json<Value>) -> R<Json<Value>> {
@@ -269,14 +289,7 @@ async fn mem_put(Json(v): Json<Value>) -> R<Json<Value>> {
     if !v.is_object() || s.len() > MEM_MAX {
         return Err("Ayarlar saklanamadı".into());
     }
-    let (file, tmp) = (mem_file(), mem_file().with_extension("yeni"));
-    // new file first, then swap: a crash in between never leaves half a file
-    let io = (|| {
-        std::fs::create_dir_all(window::data_dir())?;
-        std::fs::write(&tmp, s)?;
-        std::fs::rename(&tmp, &file)
-    })();
-    io.map_err(|e| E(format!("Ayarlar saklanamadı: {e}")))?;
+    gizli::dosya_yaz(&mem_file(), &s).map_err(|e| E(format!("Ayarlar saklanamadı: {e}")))?;
     Ok(Json(json!({})))
 }
 async fn health(State(app): State<App>, h: HeaderMap, Json(_): Json<Value>) -> R<Response> {
@@ -381,7 +394,7 @@ async fn index() -> R<Response> {
     let csp = format!(
         "default-src 'none'; script-src 'nonce-{n}'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
     );
-    let js = [include_str!("app.js"), include_str!("import.js"), include_str!("aktar.js"), include_str!("yukselt.js")].join("\n");
+    let js = [include_str!("app.js"), include_str!("import.js"), include_str!("yetki.js"), include_str!("aktar.js"), include_str!("yukselt.js")].join("\n");
     let script = format!("<script nonce=\"{n}\">{js}</script>");
     let html = include_str!("index.html").replacen("<!-- APP_SCRIPT -->", &script, 1);
     let head =
@@ -409,6 +422,9 @@ fn router() -> Router {
         .route("/api/reports", post(tools::reports))
         .route("/api/geo", post(tools::geo))
         .route("/api/objs", post(tools::objs))
+        .route("/api/yetki/kur", post(yetki::kur))
+        .route("/api/yetki/gir", post(yetki::gir))
+        .route("/api/yetki/ver", post(yetki::ver))
         .route("/api/imp/info", post(imp::info))
         .route("/api/imp/srs", post(imp::srs))
         .route("/api/imp/begin", post(imp::begin))

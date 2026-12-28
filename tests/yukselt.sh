@@ -106,7 +106,7 @@ s_fark() {
       "istatistik nesnesi|drop statistics $o.\"yapı_ist\"|create statistics $o.\"yapı_ist\" (dependencies) on d, oran from $o.\"Yapı\""
       "publication|alter publication \"yayın\" set (publish='insert, delete')|alter publication \"yayın\" set (publish='insert')"
       "bölüm sınırı dışı satır|update only $o.\"bolumlu_2025\" set veri='x' where id=1|update only $o.\"bolumlu_2025\" set veri='satır 1' where id=1"
-      "özel SRID tanımı|update spatial_ref_sys set proj4text='+proj=longlat' where srid=990001|update spatial_ref_sys set proj4text='$(tanim 'select proj4text from spatial_ref_sys where srid=990001')' where srid=990001"
+      "özel SRID tanımı|update public.spatial_ref_sys set proj4text='+proj=longlat' where srid=990001|update public.spatial_ref_sys set proj4text='$(tanim 'select proj4text from public.spatial_ref_sys where srid=990001')' where srid=990001"
     )
     # FARK=1/3: only that third, so that three lanes can share the work
     local i=0 b=${FARK:-0/1}; for x in "${A[@]}"; do i=$((i + 1)); [ $((i % ${b#*/})) = $((${b%/*} % ${b#*/})) ] || continue; dene_ "${x%%|*}" "$(cut -d'|' -f2 <<<"$(tr '\n' ' ' <<<"$x")")" "$(x=${x#*|}; echo "${x#*|}")"; done
@@ -185,7 +185,7 @@ s_kucuk() {
   ADIMLAR=yedek,eskipaket,kapi,guncelle,kdogrula,kac s_her_adim
   yolla "$(bozuk 's/^kat_al() {.*/&\n  [ "$1" = e ] || hata "deneme: paketten sonra"/')"; bekle kesinti_onayi; $Y kesinti "$IS"; bekle geri_alindi; eski_mi "yeni paketle hata"
   basla 0; $Y kesinti "$IS"; adimda guncelle; until fuser -s /var/lib/dpkg/lock; do sleep 0.02; done; sleep 0.5; systemctl kill -s KILL $BIRIM.service; bekle geri_alindi; eski_mi "paket kurulurken öldürüldü"
-  yolla "$(bozuk 's/apt-get -qq download "$p=$v"/false/')"; bekle "kesinti_onayi hata"; ol "eski paket depoda yokken kurulu dosyalardan yapıldı" "$(d durum) $(grep -c 'kurulu dosyalardan paketlendi' "$KOK/$IS/log")" "kesinti_onayi $(dpkg-query -W -f '${source:Package}\n' | grep -cx "postgresql-$ESKI")"
+  yolla "$(bozuk 's/apt-get "${AYRI\[@\]}" -qq download "$p=$v"/false/')"; bekle "kesinti_onayi hata"; ol "eski paket depoda yokken kurulu dosyalardan yapıldı" "$(d durum) $(grep -c 'kurulu dosyalardan paketlendi' "$KOK/$IS/log")" "kesinti_onayi $(dpkg-query -W -f '${source:Package}\n' | grep -cx "postgresql-$ESKI")"
   $Y kesinti "$IS"; bekle "dis_test geri_alindi"; $Y ac "$IS"; $Y geri "$IS" "$(hostname)"; bekle geri_alindi; eski_mi "yeniden yapılan paketle geri alındı"; ol "paket dosyaları sağlam" "$(dpkg -V postgresql-$ESKI postgresql-client-$ESKI | head -3)" ""; }
 s_hemen_onay() { # each approval comes while the part before is still closing, and once the service can not be started at all
   yolla "$(bozuk 's/^k_bitti() {/&\n  sleep 3/')"; bekle "kesinti_onayi hata"; $Y kesinti "$IS"; bekle "gecis_onayi geri_alindi"; $Y gecis "$IS" "$(hostname)"; bekle "dis_test geri_alindi"; $Y ac "$IS"; ol "beklemeden verilen onaylar" "$(d durum)" tamam; ic_hata; $Y geri "$IS" "$(hostname)"; bekle geri_alindi; sleep 4; eski_mi "hemen geri dönüldü" geri_alindi kalir; sifirla
@@ -196,7 +196,7 @@ s_fark_durdurur() { # the same through the real steps: one row changes on the ta
   yolla "$(bozuk 's/^a_dogrula() {$/&\n  sql y "Türkçe Örnek" -c "update \\"ölçüm\\".bagli set tarih=tarih+1 where id=7"/')"; bekle "kesinti_onayi hata"
   $Y kesinti "$IS"; bekle "gecis_onayi geri_alindi"; ol "neden yazıldı" "$(d hata | grep -c 'fark buldu')" 1; ol "raporda yalnız o tablo var" "$(grep '^fark' "$KOK/$IS/rapor" | cut -f4)" '"ölçüm".bagli'
   ol "geçiş artık istenemez" "$($Y gecis "$IS" "$(hostname)" 2>&1)" "İş bu adımda değil"; eski_mi "fark bulundu"; }
-bitir() { $Y kesinti "$IS"; bekle "gecis_onayi geri_alindi"; $Y gecis "$IS" "$(hostname)"; bekle "dis_test geri_alindi"; $Y ac "$IS"; ol "$ESKI üstünden $HEDEF açık" "$(d durum) $(istemci -c 'show server_version' | cut -d. -f1)" "tamam $HEDEF"; ic_hata; }
+bitir() { $Y kesinti "$IS"; bekle "gecis_onayi geri_alindi"; $Y gecis "$IS" "$(hostname)"; bekle "dis_test geri_alindi"; $Y ac "$IS"; ol "$ESKI üstünden $HEDEF açık" "$(d durum) $(istemci -c 'show server_version' | cut -d. -f1)" "tamam $HEDEF"; [ "$(d durum)" = tamam ] || { d hata; echo; tail -20 "$KOK/$IS/log"; }; ic_hata; }
 ic_hata() { ol "betiğin kendisi hata vermedi" "$(grep -hE 'betik: (line|satır)|HATA: satır' "$KOK/$IS/log" | head -3)" ""; } # a loop whose source fails is silent otherwise
 s_eski_is() { # 14 -> 17 -> 18: the first job can not be taken back while the second one stands
   local ilk iki; local HEDEF=17; basla 0; bitir; ilk=$IS; HEDEF=18; basla 0; bitir; iki=$IS
@@ -219,6 +219,8 @@ s_test_hatasi() { basla 0; $Y kesinti "$IS"; bekle "gecis_onayi geri_alindi"; $Y
   local h; h=$(PGPASSWORD=Çiğdem-1923 psql -XqAt -h 127.0.0.1 -p $PORT -U şükrü -d postgres -c "select 'girdi'" 2>&1)
   ol "denemede yalnız uygulama girer" "$(istemci -c 'show server_version' | cut -d. -f1) $([[ $h == *pg_hba.conf* && $h != *girdi* ]] && echo reddedildi)" "$HEDEF reddedildi"
   $Y test_hatasi "$IS"; eski_mi "dış deneme başarısız"; }
+s_yazilamaz() { basla 0; $Y kesinti "$IS"; bekle "gecis_onayi geri_alindi"; $Y gecis "$IS" "$(hostname)"; bekle "dis_test geri_alindi"
+  ol "yazma denemesi: neden söylenir" "$($(bozuk 's/insert into pg_temp.pgdbm_deneme/insert into pg_temp.yok/') ac "$IS" 2>&1 >/dev/null | tail -1)" "Yeni sunucuya deneme kaydı yazılamadı; işlem öncesine dönüldü"; eski_mi "yeni sunucuya yazılamadı"; }
 s_sure_doldu() { yolla "$(bozuk 's/^GECIS_DK=60/GECIS_DK=0/')"; bekle "kesinti_onayi hata"; $Y kesinti "$IS"; bekle "gecis_onayi geri_alindi"
   local n; for ((n = 0; n < 40; n++)); do [ "$(d durum)" != geri_alindi ] || break; systemctl daemon-reload; sleep 1; done # others reload systemd all the time, the watch must see the time all the same
   bekle geri_alindi 100; ol "neden yazıldı" "$(d hata | grep -c 'onayı gelmedi')" 1; eski_mi "onay gelmedi"; }
@@ -251,6 +253,34 @@ s_kapali_db() { local t; e -c 'create database kapali allow_connections false'; 
 s_dokumsuz_geri() { # the dump of what came after the switch can not be written: go back all the same, and say so
   basla 0; $Y kesinti "$IS"; bekle "gecis_onayi geri_alindi"; $Y gecis "$IS" "$(hostname)"; bekle "dis_test geri_alindi"; $Y ac "$IS"; mkdir "$KOK/$IS/gecis-sonrasi"; chattr +i "$KOK/$IS/gecis-sonrasi"
   $Y geri "$IS" "$(hostname)"; bekle geri_alindi; chattr -i "$KOK/$IS/gecis-sonrasi"; eski_mi "döküm alınamadı" geri_alindi kalir; ol "verinin yeri söylendi" "$(d dokum_yok)" "/var/lib/postgresql/$HEDEF/$AD"; ol "yeni kümenin verisi duruyor" "$(ls "$(d dokum_yok)/PG_VERSION" | wc -l)" 1; }
+s_saldirgan() { # somebody who may only make objects in one database tries to have something run as postgres
+  local iz=/tmp/pgdbm-ele-gecti$S n gis; rm -f "$iz"; gis=$(ls /usr/share/postgresql/$ESKI/extension/postgis.control 2>/dev/null | wc -l)
+  tuzak() { grep -ho 'TUZAK.*' "/var/log/postgresql/postgresql-$ESKI-$AD.log" "/var/log/postgresql/postgresql-$HEDEF-$AD.log" 2>/dev/null | sort | uniq -c | xargs; }
+  e -c 'create role kotu login' -c 'create database tuzak owner kotu template template0'; [ "$gis" = 0 ] || e -d tuzak -c 'create extension postgis'
+  e -d tuzak -c 'grant create on schema public to kotu'; P -p $PORT -d tuzak -v gis="$gis" -v ON_ERROR_STOP=1 -f - <<'SQL' || ol "tuzaklar" kurulamadı kuruldu
+set role kotu; set search_path = public;
+create function ses(n text) returns void language plpgsql as $$ begin if (select rolsuper from pg_catalog.pg_roles where rolname = current_user) then raise log 'TUZAK %', n; end if; end $$;
+create function ekle(text, name, text) returns text language plpgsql as $$ begin perform public.ses('string_agg'); return coalesce($1 || $3, '') || $2; end $$;
+create aggregate string_agg(name, text) (sfunc = ekle, stype = text);
+create table kaynak(a int); insert into kaynak select generate_series(1, 10); create publication yayin for table kaynak;
+\if :gis
+create function st_xmin(box2d) returns float8 language plpgsql as $$ begin perform public.ses('st_xmin'); return 0; end $$;
+create table harita(id int, g geometry(Point, 4326)); insert into harita select i, st_setsrid(st_makepoint(i, i), 4326) from generate_series(1, 50) i; create index on harita using gist (g);
+\endif
+create function say(int) returns int language plpgsql stable as $$ begin perform public.ses('materialized view'); return $1; end $$;
+create materialized view bayat as select public.say(a) a from kaynak; insert into kaynak values (11);
+SQL
+  P -p $PORT -d tuzak -c 'set role kotu' -c $'create table public."x\n\\! touch '"$iz"$'\n"(a int)'
+  ol "satır sonu olan ad ön kontrolde durdurur" "$($Y bilgi $PORT | grep -c $'^bulgu\tengel\tAdında')" 1
+  yolla "$(bozuk 's/\[\[:cntrl:\]\]/a^b/g')"; bekle "kesinti_onayi hata"; [ "$(d durum)" = hata ] || { $Y kesinti "$IS"; bekle "gecis_onayi geri_alindi"; } # below 13 the backup is read table by table, so it already stops there
+  ol "ön kontrol olmasa da ad komut olarak çalışmaz" "$(ls "$iz" 2>/dev/null) $(d durum | sed 's/^hata$/geri_alindi/')" " geri_alindi"
+  P -p $PORT -d tuzak -c $'drop table public."x\n\\! touch '"$iz"$'\n"'
+  basla 0; $Y kesinti "$IS"; bekle "gecis_onayi geri_alindi"
+  ol "başkasının fonksiyonunu çağıran bayat view fark sayılır" "$(d durum) $(grep -c '^fark.*yönetici olmayan' "$KOK/$IS/rapor") $(grep -c '^fark' "$KOK/$IS/rapor")" "geri_alindi 1 1"
+  P -p $PORT -d tuzak -c 'set role kotu' -c 'refresh materialized view public.bayat'
+  basla 0; bitir; ol "hiçbir tuzak yönetici yetkisiyle çalışmadı" "$(tuzak)" ""
+  $Y geri "$IS" "$(hostname)"; bekle geri_alindi; e -c 'drop database tuzak' -c 'drop role kotu'
+}
 s_sifre() { ol "günlüklerde parola ya da özeti yok" "$(grep -raEl 'Deneme-1453|Çiğdem-1923|Eski-1071|Uzak-1299|SCRAM-SHA-256\$[0-9]' "$KOK"/*/log "$KOK"/*/rapor "$KOK"/*/d "$KOK"/*/cikti 2>/dev/null; journalctl -u "$BIRIM" --no-pager 2>/dev/null | grep -aE 'Deneme-1453|Uzak-1299|SCRAM-SHA-256\$[0-9]')" ""; }
 
 # lanes: each with its own clusters, side by side; the ones that change packages come last, alone
@@ -259,7 +289,7 @@ seritler() { # "serit|env|senaryolar" ...
   for x in "$@"; do IFS='|' read -r i o c <<<"$x"; echo "##### $o: $c"; grep -vE '^geçti' /tmp/pgdbm-serit$i.log; printf '      %s geçti, %s hata\n' "$(grep -c '^geçti' /tmp/pgdbm-serit$i.log)" "$(grep -c '^HATA' /tmp/pgdbm-serit$i.log)"; grep -q '^SONUÇ: hepsi' /tmp/pgdbm-serit$i.log || kotu=$((kotu + 1)); done
 }
 hepsi() {
-  seritler "1|FARK=1/3|fark fark_durdurur" "6|FARK=2/3|fark mview liste_okunamaz hemen_onay" "7|FARK=3/3|fark kapali_db liste sifre" "2|ADIMLAR=onkontrol,yedek,yedek_dogrula,yedek_ac,paket,yeni,prova,kapi|her_adim sure_sonra" "8|ADIMLAR=durdur,dok,yukle,analiz,dogrula,gecis|her_adim" "3|ANLAR=yedek,yeni,prova,kesinti_onayi|elektrik" "9|ANLAR=dok,yukle,gecis_onayi,dis_test|elektrik" "4||kesinti_oldur geri_once disk_dolu servis_acilmaz test_hatasi sure_doldu geri_olur dokumsuz_geri" "5||tam eski_is guncelleme_suruyor yeniden_kesintide yeniden_beklerken yeni_durdu needrestart ayar_degisti ayri_disk"
+  seritler "1|FARK=1/3|fark fark_durdurur" "6|FARK=2/3|fark mview liste_okunamaz hemen_onay" "7|FARK=3/3|fark kapali_db saldirgan liste sifre" "2|ADIMLAR=onkontrol,yedek,yedek_dogrula,yedek_ac,paket,yeni,prova,kapi|her_adim sure_sonra" "8|ADIMLAR=durdur,dok,yukle,analiz,dogrula,gecis|her_adim" "3|ANLAR=yedek,yeni,prova,kesinti_onayi|elektrik" "9|ANLAR=dok,yukle,gecis_onayi,dis_test|elektrik" "4||kesinti_oldur geri_once disk_dolu servis_acilmaz test_hatasi yazilamaz sure_doldu geri_olur dokumsuz_geri" "10|ESKI=10 HEDEF=17|saldirgan" "5||tam eski_is guncelleme_suruyor yeniden_kesintide yeniden_beklerken yeni_durdu needrestart ayar_degisti ayri_disk"
   paket 16 "$(eskisi 16)"; seritler "6|ESKI=16|eski_postgis kucuk"; paket 16 "$(yenisi 16)"
   seritler "7|ESKI=11 HEDEF=16 KESIN=$(eskisi 16 | sed 's/-.*//')|paket_degisti"; paket 16 "$(yenisi 16)"
 }

@@ -1841,12 +1841,14 @@ dependencies = [
  "embed-manifest",
  "getrandom 0.3.4",
  "native-tls",
- "postgres-native-tls",
+ "postgres-protocol",
  "serde",
  "serde_json",
  "sha2",
+ "socket2",
  "tao",
  "tokio",
+ "tokio-native-tls",
  "tokio-postgres",
  "tower",
  "webview2-com",
@@ -1938,18 +1940,6 @@ name = "pkg-config"
 version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
-
-[[package]]
-name = "postgres-native-tls"
-version = "0.5.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fef4de47bb81477e0c3deaf153a1b10ae176484713ff1640969f4cb96b653ebc"
-dependencies = [
- "native-tls",
- "tokio",
- "tokio-native-tls",
- "tokio-postgres",
-]
 
 [[package]]
 name = "postgres-protocol"

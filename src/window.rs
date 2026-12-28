@@ -12,7 +12,7 @@ use tao::{
     dpi::LogicalSize,
     event::{Event, WindowEvent},
     event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy},
-    platform::windows::IconExtWindows,
+    platform::windows::{IconExtWindows, WindowExtWindows},
     window::{Icon, WindowBuilder},
 };
 use tokio::sync::oneshot::{channel, Sender};
@@ -81,6 +81,7 @@ pub fn run(app: Router, rt: tokio::runtime::Handle) -> Result<(), Box<dyn std::e
         .with_inner_size(LogicalSize::new(1280.0, 820.0))
         .with_visible(false)
         .build(&ev)?;
+    crate::sor::PENCERE.store(win.hwnd(), std::sync::atomic::Ordering::Relaxed);
     let mut ctx = WebContext::new(Some(data_dir()));
     let ready = px.clone();
     let main = view(&mut ctx, "http://app.localhost/")

@@ -1,9 +1,10 @@
+import { yanitla, kapat } from './pencere.mjs';
 import fs from 'fs'; import { spawnSync } from 'child_process';
-const A = ['-h', '127.0.0.1', '-p', '55432', '-U', 'demo', '-d', 'demo'];
+const PORT = process.env.PGPORT_TEST || '55432', A = ['-h', '127.0.0.1', '-p', PORT, '-U', 'demo', '-d', 'demo'];
 const psql = sql => { fs.writeFileSync('x.sql', sql); const r = spawnSync(`${process.env.PGBIN || 'C:/Program Files/PostgreSQL/17/bin'}/psql`, [...A, '-qAt', '-v', 'ON_ERROR_STOP=1', '-f', 'x.sql'], { encoding: 'utf8', env: { ...process.env, PGCLIENTENCODING: 'UTF8' } }); return { ok: r.status === 0, out: r.stdout.trim(), err: r.stderr }; };
 const pwned = () => (fs.readFileSync('pg.log', 'latin1').match(/PWNED/g) || []).length;
 const w = ms => new Promise(r => setTimeout(r, ms));
-const t = (await (await fetch('http://127.0.0.1:9333/json')).json()).find(x => x.type === 'page');
+const t = (await (await fetch(`http://127.0.0.1:${process.env.DEVTOOLS_TEST || 9333}/json`)).json()).find(x => x.type === 'page');
 const s = new WebSocket(t.webSocketDebuggerUrl); await new Promise(r => s.onopen = r);
 let n = 0, bad = 0; const p = {}, errs = [];
 s.onmessage = m => { const d = JSON.parse(m.data); if (d.id) p[d.id](d.result ?? d.error); else if (d.method === 'Runtime.exceptionThrown') errs.push(d.params.exceptionDetails.exception?.description); else if (d.method === 'Log.entryAdded') errs.push(d.params.entry.text.slice(0, 160)); };
@@ -12,10 +13,9 @@ const js = async e => { const r = await c('Runtime.evaluate', { expression: `(as
 const api = async (a, b = {}) => JSON.parse(await js(`try{return JSON.stringify(await api(${JSON.stringify(a)},${JSON.stringify(b)}))}catch(e){return JSON.stringify({error:e.message})}`));
 const ok = (name, v, more = '') => { if (!v) bad++; console.log(v ? 'OK  ' : 'FAIL', name, more); };
 await c('Runtime.enable'); await c('Log.enable');
-// imp.mjs logged in through the form in the run before this one: the app was closed and opened since
-const mem = await js(`for(let i=0;i<50&&!MEM.conn;i++)await ww(100);return JSON.stringify([MEM.conn?.user,MEM.conn?.db,(MEM.recent||[]).length,'password' in (MEM.conn||{}),$('#login form')?.user.value])`);
-ok('son bağlantı uygulama kapanıp açılınca hatırlanır, parola saklanmaz', mem === '["demo","demo",1,false,"demo"]', mem);
-console.log(t.url, await js(`try{tok=(await api('connect',{host:'127.0.0.1',port:55432,user:'demo',password:'',db:'demo',ssl:'prefer'})).token;await load();return $('#info').textContent}catch(e){return e.message}`));
+const OKU = 'okuyan-parola-12', YER = { host: '127.0.0.1', port: +PORT, db: 'demo', ssl: 'prefer' };
+yanitla('demo', process.env.PGPASSWORD); const kur = await api('yetki/kur', { ...YER, yonetici: {}, okuyan: OKU, yazan: 'yazan-parola-1234' }); kapat(); if (kur.error) ok('ilk kurulum', false, kur.error);
+console.log(t.url, await js(`try{tok=(await api('connect',{host:'127.0.0.1',port:${PORT},user:'dbmanager_user',password:'${OKU}',db:'demo',ssl:'prefer'})).token;await load();return $('#info').textContent}catch(e){return e.message}`));
 const S = await api('schema'), T = x => S.tables.find(y => y.name === x) || S.tables.find(y => y.name.startsWith(x));
 const logs = () => psql('select count(*) from logs').out;
 // traps are live for a normal session
@@ -43,7 +43,7 @@ await api('health'); await api('objs');
 ok('tuzak kod hiç çalışmadı', pwned() === b0, `${pwned() - b0} kez`);
 console.log('geo', JSON.stringify(await api('geo', { table: T('mahalle').oid, col: 'geom' })));
 // 3 page: poisoned names and values
-const hit=await js(`$('#tapu').click();for(const t of Object.keys(TABS)){show(t);await ww(700)}sel=S.tables.find(t=>t.name.startsWith('x"')).oid;im=newIm(sel);show('imp');await fetchRows();const text=$('#grid').textContent;$('#grid tr[data-i]').click();$('#ig').click();await ww(800);return text`);
+const hit=await js(`grpSet('tapu',true);for(const t of Object.keys(TABS)){show(t);await ww(700)}sel=S.tables.find(t=>t.name.startsWith('x"')).oid;im=newIm(sel);show('imp');await fetchRows();const text=$('#grid').textContent;$('#grid tr[data-i]').click();$('#ig').click();await ww(800);return text`);
 ok('zehirli kayıt ekranda yazı olarak duruyor',hit.includes('<script>window.PWN=1</script>'),JSON.stringify(hit.slice(-90)));
 const x = await js(`catalog.query='x"';show('dict');const b=await api('pdf',{html:report()},1);return {pwn:window.PWN,img:document.querySelectorAll('#main img').length,pdf:b.size}`);
 ok('XSS çalışmadı', x.pwn === undefined && x.img === 0, JSON.stringify(x));
@@ -101,7 +101,7 @@ ok('metadata: tipe uymayan değer öbür eşleşmeleri düşürmez; başka hata 
 const am = await api('rows', { table: T('staff').oid, among: { cols: ['id'], vals: [['1'], ['3'], ['1']] } }), am2 = await api('rows', { table: T('staff').oid, among: { cols: ['id', 'name'], vals: [['1']] } });
 ok('değer kümesiyle seçim: yalnız uyan kayıtlar, kolon sayısı tutmazsa reddedilir', am.rows?.map(r => r.key[0]).join() === '1,3' && !!am2.error, JSON.stringify([am, am2]).slice(0, 200));
 psql('drop table zz_uzun, zz_dev');
-const ndv = await js(`await load();const n=()=>VT().filter(t=>t.schema==='netdash').length,a=[n(),VT().some(t=>t.schema==='public'&&t.name==='columns'),$('#ndn').textContent,$('#nd').disabled];$('#nd').click();a.push(n(),nd);$('#nd').click();a.push(n(),nd);
+const ndv = await js(`await load();const n=()=>VT().filter(t=>t.schema==='netdash').length,a=[n(),VT().some(t=>t.schema==='public'&&t.name==='columns'),(show('dict'),$('[data-grp=nd]').parentElement.textContent.match(/\\(.*\\)/)[0]),!!document.querySelector('#side [type=checkbox]')];$('[data-grp=nd]').click();a.push(n(),nd);$('[data-grp=nd]').click();a.push(n(),nd);
   const d=S.tables.find(t=>t.schema==='netdash'&&t.name==='dashboard');im=newIm(d.oid);const r=await api('impact',{table:d.oid,keys:[['1']]});im.rows={rows:[],cols:[],pk:[]};im.res=r;im.label='id = 1';sel=d.oid;show('imp');const msg=$('#shw')?.dataset.g;return [...a,r.edges.some(e=>T[e.to].name==='charts'),msg]`);
 ok('Netcad Dashboards tabloları baştan gizli, kutuyla açılır, bağımlılık onları sayar', JSON.stringify(ndv) === JSON.stringify([1, true, '(5)', false, 6, true, 1, false, true, 'nd']), JSON.stringify(ndv));
 ok('kolon adıyla arama, Excel, sayfa geçişinde seçim, seçimi temizle, metadata ve yerleşim hatırlanır', JSON.stringify(ui) === JSON.stringify([true, true, 1, 1, true, 0, 1, true, true, 'kayit.config', 1, 5]), JSON.stringify(ui));

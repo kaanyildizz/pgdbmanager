@@ -54,7 +54,7 @@ input[type=search]{padding-left:32px;background:#fff url("data:image/svg+xml,%3C
 #tip{position:fixed;z-index:40;background:#18222c;color:#fff;padding:7px 11px;border-radius:7px;font-size:13px;max-width:320px;pointer-events:none;overflow-wrap:anywhere}
 #msg{position:fixed;z-index:41;bottom:20px;left:50%;transform:translateX(-50%);background:#18222c;color:#fff;padding:10px 16px;border-radius:10px;max-width:70vw;box-shadow:0 10px 30px #0f2a3040}#msg.err{background:var(--del)}
 dialog{border:0;border-radius:14px;padding:0;box-shadow:0 24px 70px #0f2a3059;color:var(--ink)}dialog::backdrop{background:#0f2a3073}
-.dlg{width:min(480px,92vw);padding:22px 24px}.dlg h2{margin-bottom:12px}.dlg-body p{margin-bottom:10px}
+.dlg{width:min(480px,92vw);padding:22px 24px}.dlg h2{margin-bottom:12px}.dlg-body p{margin-bottom:10px}.dlg-body ul{margin:0 0 10px;padding-left:20px}.dlg.genis{width:min(600px,94vw)}.dlg .two{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:10px}.dlg .fld,.dlg .ck{display:block;margin-bottom:6px}.dlg .fld span{display:block;margin-bottom:4px;font-size:13px}.dlg .fld input{width:100%}
 
 /* login */
 #login{height:100%;display:grid;place-items:center;overflow:auto;background:var(--side) radial-gradient(1200px 600px at 20% 10%,#1d4a52 0,transparent 60%)}
@@ -62,7 +62,7 @@ dialog{border:0;border-radius:14px;padding:0;box-shadow:0 24px 70px #0f2a3059;co
 #login .logo{width:64px;height:64px;display:block;margin:0 auto}#login h1{font-size:20px;font-weight:600;text-align:center;margin:-6px 0 4px}
 #login .sub{margin:-12px 0 2px;text-align:center;color:var(--dim);font-size:13px}
 #login label{display:grid;gap:5px;font-size:13px;color:var(--dim)}#login label input{color:var(--ink);font-size:14px;padding:9px 11px;width:100%}
-#login .two{display:grid;grid-template-columns:1fr 96px;gap:12px}#login .go{padding:10px}#login .err{margin:0}
+#login .two{display:grid;grid-template-columns:1fr 96px;gap:12px}#login .go{padding:10px}#login .ilk{margin:-6px 0 0;text-align:center;font-size:13px;color:var(--dim)}#login .err{margin:0}
 .recent{display:grid;gap:6px;border-top:1px solid var(--line);padding-top:14px}.recent>span{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--dim)}
 .recent button{display:flex;justify-content:space-between;gap:10px;align-items:baseline;text-align:left;padding:7px 11px;overflow:hidden}.recent small{color:var(--dim);overflow:hidden;text-overflow:ellipsis}
 
@@ -77,8 +77,6 @@ dialog{border:0;border-radius:14px;padding:0;box-shadow:0 24px 70px #0f2a3059;co
 #reload{margin-left:auto;padding:0 6px;border:0;background:none;color:var(--sidedim);font-size:15px;line-height:1.2;border-radius:5px}#reload:hover{background:#ffffff1f;color:#fff}
 #side select{width:100%;font-weight:600;background:#16363d;border-color:#2c4d54;color:#fff}#side select option{background:#fff;color:var(--ink)}
 #info{font-size:12px;color:var(--sidedim);padding:0 4px 2px}#info span{white-space:nowrap}
-.grp{display:grid;padding:14px 12px 0}.grp .lbl{margin-bottom:2px}.grp .q{width:16px;height:16px;font-size:11px;background:#ffffff1f;color:var(--sidefg)}
-.grp label{display:flex;align-items:center;padding:4px;font-size:13px}.grp label .dim{color:var(--sidedim)}.grp label:has(input:disabled){opacity:.5}.grp input{flex:none;accent-color:var(--sidehi)}
 #nav{padding:0 10px}#nav b{display:block;font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--sidedim);padding:18px 10px 6px}
 #nav button{display:flex;gap:10px;align-items:center;width:100%;border:0;background:none;padding:8px 10px;margin:1px 0;text-align:left;color:var(--sidefg);border-radius:7px;position:relative}
 #nav button:hover{background:#ffffff12;color:#fff}#nav button.on{background:#ffffff1f;color:#fff;font-weight:600}
@@ -117,7 +115,7 @@ dialog{border:0;border-radius:14px;padding:0;box-shadow:0 24px 70px #0f2a3059;co
 #main>.lst-card{flex:0 1 auto;min-height:180px;display:flex;flex-direction:column;overflow:hidden}.lst-card>*{flex:none}.lst-card>.lst{flex:1 1 auto;min-height:0;overflow:auto}
 .lst thead th{position:sticky;top:0;z-index:1;box-shadow:0 1px 0 var(--line)}
 .catalog-foot{display:flex;align-items:center;gap:10px;padding:10px 14px;border-top:1px solid var(--line);color:var(--dim);font-size:13px}.catalog-foot span{margin-right:auto}.catalog-foot button{padding:5px 10px;font-size:13px}
-.catalog-tools input{flex:1;max-width:480px}.catalog-tools select{max-width:240px}
+.catalog-tools input{flex:1;max-width:480px}.catalog-tools select{max-width:240px}.catalog-tools label{display:inline-flex;align-items:center;white-space:nowrap}.catalog-tools .sp{flex:0 1 12px}
 .ix-sum{margin:0;padding:10px 14px;border-bottom:1px solid var(--line);color:var(--dim);background:#fbfcfc;font-size:13px}.ix-sum b{color:var(--upd)}
 .none{padding:34px 20px;text-align:center;color:var(--dim)}
 .empty{margin:auto;text-align:center;color:var(--dim);font-size:15px;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow);padding:36px 44px}.empty .go{margin-top:6px}
@@ -159,6 +157,7 @@ dialog{border:0;border-radius:14px;padding:0;box-shadow:0 24px 70px #0f2a3059;co
 .impact-item table{width:max-content;min-width:100%}.impact-item th,.impact-item td{white-space:nowrap}.impact-item td{padding-top:6px;padding-bottom:6px}
 
 /* data import */
+.ia-giris{margin:auto;width:min(420px,100%)}.ia-giris form{display:grid;gap:12px}.ia-giris p{margin:0}.ia-giris .fld{display:grid;gap:5px;font-size:13px}
 .drop{margin:auto;width:min(680px,100%);padding:44px 40px;text-align:center;display:grid;justify-items:center;gap:10px;border:2px dashed #b9cccd;box-shadow:none;transition:border-color .12s,background .12s}.drop.over{border-color:var(--acc);background:#f1f8f7}
 .drop>svg{width:46px;height:46px;padding:10px;border-radius:50%;background:var(--accbg);fill:none;stroke:var(--acc);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.drop p{margin:0;max-width:520px}.drop .btn{margin:8px 0;padding:9px 22px}.drop .loading{min-height:0;padding:10px}
 .ia-sec{padding:16px 18px;margin-bottom:12px}.ia-sec>h3{display:flex;align-items:center;gap:10px;margin:0 0 12px;font-size:15px}.ia-sec>h3>small{margin-left:auto;color:var(--dim);font-weight:400;font-size:12.5px}
@@ -194,9 +193,6 @@ dialog{border:0;border-radius:14px;padding:0;box-shadow:0 24px 70px #0f2a3059;co
  <div id="side"><div class="brand"><svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#246a70"/><g fill="none" stroke="#fff" stroke-width="3.5"><ellipse cx="32" cy="19" rx="15" ry="6"/><path d="M17 19v26c0 3.3 6.7 6 15 6s15-2.7 15-6V19M17 32c0 3.3 6.7 6 15 6s15-2.7 15-6"/></g></svg><div><b>pgdbmanager</b><small>PostgreSQL · inceleme, aktarım, yükseltme</small></div></div>
   <div class="conn"><span class="lbl">Veritabanı<button id="reload" type="button" aria-label="Yapıyı yeniden oku" data-tip="Yapıyı yeniden oku: yeni tablolar ve kolonlar görünür">↻</button></span><select id="dbs" aria-label="Veritabanı"></select><div id="info"></div></div>
   <button id="find" type="button" aria-label="Tablo ya da ekran bul"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg>Hızlı bul<kbd>Ctrl K</kbd></button>
-  <div class="grp" role="group" aria-labelledby="grpl"><span class="lbl" id="grpl">Tablolara dahil et <span class="q" tabindex="0" data-tip="Bu gruplar baştan gizlidir: katalog, diyagram, indeksler ve Pano&#39;da görünmez. Bağımlılık hesabı gizliyken de onları sayar.">?</span></span>
-   <label><input type="checkbox" id="tapu"><span>Tapu <span class="dim" id="tapun"></span></span></label>
-   <label><input type="checkbox" id="nd"><span>Netcad Dashboards <span class="dim" id="ndn"></span></span></label></div>
   <nav id="nav"></nav><span class="sp"></span><button id="bye"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4h3a2 2 0 012 2v12a2 2 0 01-2 2h-3M10 16l-4-4 4-4M6 12h10"/></svg>Çıkış</button></div>
 
  <div id="right"><div id="head"><div class="pt"><h1 id="ttl"></h1><p id="sub"></p></div><div id="chooser"><button id="choose" aria-expanded="false" aria-controls="list">Tablo seç ▾</button><div id="list" hidden><div><input id="lq" type="search" placeholder="Tablo ara" aria-label="Tablo ara"></div><div id="li"></div></div></div><span class="sp"></span>

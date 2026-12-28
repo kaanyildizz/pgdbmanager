@@ -9,7 +9,9 @@ u AS (SELECT oid FROM pg_namespace WHERE nspname !~ '^pg_' AND nspname <> 'infor
 bs AS (SELECT current_setting('block_size')::int8 AS b),
 t AS (
   -- a partition counts under its top table
-  SELECT s.*, coalesce(pg_partition_root(s.relid), s.relid) AS root, c.relpages::int8 AS pages,
+  SELECT s.*, CASE WHEN c.relispartition THEN ( -- pg_partition_root came with PG12
+      WITH RECURSIVE x(id, n) AS (SELECT s.relid, 0 UNION ALL SELECT i.inhparent, n + 1 FROM x JOIN pg_inherits i ON i.inhrelid = x.id JOIN pg_class k ON k.oid = i.inhparent AND k.relkind = 'p')
+      SELECT id FROM x ORDER BY n DESC LIMIT 1) ELSE s.relid END AS root, c.relpages::int8 AS pages,
     ((SELECT coalesce(sum(x.relpages), 0) FROM pg_class x WHERE x.oid = c.reltoastrelid)
      + (SELECT coalesce(sum(x.relpages), 0) FROM pg_index i JOIN pg_class x ON x.oid = i.indexrelid WHERE i.indrelid = c.reltoastrelid))::int8 AS tpages,
     (SELECT coalesce(sum(x.relpages), 0) FROM pg_index i JOIN pg_class x ON x.oid = i.indexrelid WHERE i.indrelid = c.oid)::int8 AS ipages
@@ -27,7 +29,7 @@ SELECT json_build_object(
    JOIN pg_class r ON r.oid = x.root JOIN pg_namespace n ON n.oid = r.relnamespace),
  'db', (SELECT json_build_object('hit', blks_hit, 'read', blks_read, 'commit', xact_commit, 'rollback', xact_rollback,
      'deadlocks', deadlocks, 'temp', temp_bytes, 'reset', date_trunc('second', stats_reset),
-     'conns', (SELECT count(*) FROM pg_stat_activity WHERE backend_type = 'client backend'), 'maxconn', current_setting('max_connections')::int,
+     'conns', (SELECT sum(numbackends) FROM pg_stat_database), 'maxconn', current_setting('max_connections')::int,
      'xid', (SELECT age(datfrozenxid) FROM pg_database WHERE datname = current_database()))
    FROM pg_stat_database WHERE datname = current_database()),
  -- indexes never read since the counters were reset (unique and constraint indexes do their job without reads)

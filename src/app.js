@@ -29,7 +29,7 @@ const keyText=(pk,k)=>pk.length?pk.map((c,i)=>`${c} = ${k[i]}`).join(', '):`sat�
 const cut=(s,n)=>s.length>n?s.slice(0,n-1)+'…':s;
 const q=t=>t?`<span class="q" tabindex="0" data-tip="${esc(t)}">?</span>`:'';
 
-function msg(t,err){const m=$('#msg');m.textContent=t;m.className=err?'err':'';m.hidden=!t;clearTimeout(msg.t);if(t)msg.t=setTimeout(()=>m.hidden=true,err?9000:3000)}
+function msg(t,err){const m=$('#msg');m.textContent=t;m.className=err?'err':'';m.hidden=!t;clearTimeout(msg.t);if(t)msg.t=setTimeout(()=>m.hidden=true,Math.max(err?9000:3000,t.length*70))}
 const why=m=>{const w=WRITE.find(([r])=>r.test(m));return w?w[1](m.match(w[0])):why0(m)};
 // what a refused write says, in words
 const WRITE=[[/duplicate key value violates unique constraint "([^"]+)"/i,m=>`Aynı anahtar değeri tabloda zaten var (${m[1]}). Hiçbir satır yazılmadı.`],[/null value in column "([^"]+)".*violates not-null/i,m=>`"${m[1]}" kolonu boş olamaz. Hiçbir satır yazılmadı.`],
@@ -72,17 +72,21 @@ const loading=(t='Sayfa yükleniyor, lütfen bekleyin',sub='')=>`<div class="loa
 const tbl=(cols,rows)=>`<table><thead><tr>${cols.map(c=>`<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${rows.map(row=>`<tr>${row.map(value=>`<td><span class="cell-preview"${value?.length>28?` data-tip="${esc(value)}"`:''}>${value==null||value===''?'<span class="dim">–</span>':esc(value)}</span></td>`).join('')}</tr>`).join('')}</tbody></table>`;
 function login(){
   yk=null;clearTimeout(ykT);
-  $('#app').hidden=true;$('#login').hidden=false;const l=MEM.conn||{host:'localhost',port:5432,user:'postgres',db:'postgres',ssl:'prefer'},rec=(MEM.recent||[]).filter(r=>r&&r.host);
+  $('#app').hidden=true;$('#login').hidden=false;const l={host:'localhost',port:5432,db:'postgres',ssl:'prefer',...MEM.conn},rec=(MEM.recent||[]).filter(r=>r&&r.host);
+  if(!l.user||l.user==='postgres')l.user=OKUYAN;// what an older version remembered
   $('#login').innerHTML=`<form><svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#246a70"/><g fill="none" stroke="#fff" stroke-width="3.5"><ellipse cx="32" cy="19" rx="15" ry="6"/><path d="M17 19v26c0 3.3 6.7 6 15 6s15-2.7 15-6V19M17 32c0 3.3 6.7 6 15 6s15-2.7 15-6"/></g></svg><h1>Veritabanına bağlan</h1><p class="sub">İnceleme ekranları yalnız okur. Veritabanına yalnız Veri aktarımı, sen onaylayınca yazar. Sürüm yükseltme her kritik adımı ayrıca sorar.</p>
   <div class="two"><label>Sunucu<input name="host" required value="${esc(l.host)}"></label><label>Port<input name="port" inputmode="numeric" pattern="[0-9]+" required value="${esc(l.port)}"></label></div>
   <label>Veritabanı<input name="db" required value="${esc(l.db)}"></label><label>Kullanıcı<input name="user" required value="${esc(l.user)}"></label>
   <label>Parola<input name="password" type="password" autocomplete="off"></label>
-  <p class="err" role="alert" hidden></p><button class="go">Bağlan</button>${rec.length>1?`<div class="recent"><span>Son bağlantılar</span>${rec.map((r,i)=>`<button type="button" data-r="${i}" title="${esc(r.user+'@'+r.host+':'+r.port+' / '+r.db)}">${esc(r.db)}<small>${esc(r.user)}@${esc(r.host)}${r.port==5432?'':':'+esc(r.port)}</small></button>`).join('')}</div>`:''}</form>`;
+  <p class="err" role="alert" hidden></p><button class="go">Bağlan</button><p class="ilk">Kullanıcı henüz yok mu? <button type="button" class="txt" id="ilk">İlk kurulum</button></p>${rec.length>1?`<div class="recent"><span>Son bağlantılar</span>${rec.map((r,i)=>`<button type="button" data-r="${i}" title="${esc(r.user+'@'+r.host+':'+r.port+' / '+r.db)}">${esc(r.db)}<small>${esc(r.user)}@${esc(r.host)}${r.port==5432?'':':'+esc(r.port)}</small></button>`).join('')}</div>`:''}</form>`;
   const f=$('#login form'),b=$('#login .go'),er=$('#login .err');f.password.focus();
   f.onclick=e=>{const r=rec[e.target.closest('[data-r]')?.dataset.r];if(r){for(const k of['host','port','db','user'])f[k].value=r[k];l.ssl=r.ssl||'prefer';f.password.value='';f.password.focus()}};
-  f.onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(f));d.port=+d.port;d.ssl=l.ssl||'prefer';b.disabled=true;b.textContent='Bağlanıyor…';er.hidden=true;
-    try{tok=sessionStorage.tok=(await api('connect',d)).token;delete d.password;MEM.conn=d;MEM.recent=[d,...rec.filter(r=>[r.host,r.port,r.user,r.db].join('|')!==[d.host,d.port,d.user,d.db].join('|'))].slice(0,6);memSave();await load();ykGirdi()}
-    catch(x){er.textContent=x.message;er.hidden=false}finally{b.disabled=false;b.textContent='Bağlan'}};
+  let kabul='',yazi='Bağlan';
+  f.oninput=()=>{kabul='';b.textContent=yazi='Bağlan'};
+  $('#ilk').onclick=async()=>{const r=await kurulumBox({host:f.host.value,port:f.port.value,db:f.db.value,ssl:l.ssl});if(r){f.user.value=OKUYAN;f.password.value=r.okuyan;er.hidden=true;(r.okuyan?b:f.password).focus()}};
+  f.onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(f));d.port=+d.port;d.ssl=l.ssl||'prefer';d.kabul=kabul;b.disabled=true;b.textContent='Bağlanıyor…';er.hidden=true;
+    try{tok=sessionStorage.tok=(await api('connect',d)).token;delete d.password;delete d.kabul;MEM.conn=d;MEM.recent=[d,...rec.filter(r=>[r.host,r.port,r.user,r.db].join('|')!==[d.host,d.port,d.user,d.db].join('|'))].slice(0,6);memSave();await load();ykGirdi()}
+    catch(x){er.textContent=x.message;er.hidden=false;kabul=yeniIz(x.message);yazi=kabul?IZ_KABUL:'Bağlan';if(/yönetici yetkisi taşıyor|tabloya yazabiliyor/.test(x.message)){f.user.value=OKUYAN;f.password.value=''}}finally{b.disabled=false;b.textContent=yazi}};
   ykGiris()}
 let metadata={links:[],file:'',skipped:0};
 const diagramRelations=()=>S.fks.concat(metadata.links);
@@ -96,8 +100,8 @@ function readRelations(xml){
   const root=doc.querySelector('Meta > Relations');
   if(doc.querySelector('parsererror')||!root)throw Error('Netigma XML dosyasında Meta / Relations bölümü bulunamadı.');
   const seen=new Set(S.fks.map(relationKey)),links=[];
-  let skipped=0;
-  const byName=new Map();
+  let skipped=0,known=0;// known: a foreign key says the same already
+  const why={table:0,column:0,twice:0},byName=new Map();
   for(const t of S.tables)for(const n of [t.name,t.schema+'.'+t.name]){
     const k=n.toLowerCase();
     if(!byName.has(k))byName.set(k,[]);
@@ -105,14 +109,14 @@ function readRelations(xml){
   }
   function endpoint(ref){
     const dot=ref.lastIndexOf('.');
-    if(dot<1)return null;
+    if(dot<1)return'table';
     const name=ref.slice(0,dot),column=ref.slice(dot+1),matches=byName.get(name.toLowerCase())||[];
     const exact=matches.filter(t=>t.name===name||t.schema+'.'+t.name===name);
     const options=exact.length?exact:matches;
-    if(options.length!==1)return null;
+    if(options.length!==1)return options.length?'twice':'table';
     const t=options[0],cols=t.cols.filter(c=>c.n.toLowerCase()===column.toLowerCase());
     const c=cols.find(c=>c.n===column)||(cols.length===1&&cols[0]);
-    return c&&{oid:t.oid,col:c.n};
+    return c?{oid:t.oid,col:c.n}:'column';
   }
   for(const rel of root.querySelectorAll('CollectionItem[Type="Netcad.Netigma.Relation"]')){
     const groups=new Map();
@@ -121,9 +125,9 @@ function readRelations(xml){
       if(!literal.startsWith('DST:'))continue;
       const ref=eq.querySelector('PropertyName')?.textContent.trim()||'',dst=literal.slice(4);
       let a=endpoint(ref),b=endpoint(dst);
-      if(!a&&b&&ref.split('.').length===2)a=endpoint(T[b.oid].schema+'.'+ref);
-      if(!b&&a&&dst.split('.').length===2)b=endpoint(T[a.oid].schema+'.'+dst);
-      if(!a||!b){skipped++;continue}
+      if(!a.oid&&b.oid&&ref.split('.').length===2)a=endpoint(T[b.oid].schema+'.'+ref);
+      if(!b.oid&&a.oid&&dst.split('.').length===2)b=endpoint(T[a.oid].schema+'.'+dst);
+      if(!a.oid||!b.oid){skipped++;why[a.oid?b:a]++;continue}
       const key=a.oid+'>'+b.oid;
       if(!groups.has(key))groups.set(key,{child:a.oid,parent:b.oid,cc:[],pc:[],act:'meta'});
       const f=groups.get(key);
@@ -131,10 +135,10 @@ function readRelations(xml){
     }
     for(const f of groups.values()){
       const key=relationKey(f);
-      if(!seen.has(key)){seen.add(key);links.push(f)}
+      if(!seen.has(key)){seen.add(key);links.push(f)}else known++;
     }
   }
-  return {links,skipped};
+  return {links,skipped,known,why};
 }
 // Metadata links and dragged layouts are kept on this computer per server, user and database.
 // Kept by table name, not oid: a table made again keeps its place. The .config file itself is not kept.
@@ -154,18 +158,31 @@ function restoreMem(){const m=memGet(),byName=new Map([...S.tables,...S.views].m
     metadata={links,file:m.meta.file,skipped:m.meta.skipped+m.meta.links.length-links.length}}
   for(const [k,p] of Object.entries(m.layout||{})){const pos={};for(const [n,[x,y]] of Object.entries(p)){const o=byName.get(n);if(o!=null)pos[o]={x,y}}erMem.set(k,pos)}}
 function metadataControls(){
-  return `<label class="btn" for="meta-file">Metadata yükle</label><input id="meta-file" type="file" accept=".config,.xml" class="meta-input" aria-label="Metadata yükle">${metadata.file?`<span class="dim">${esc(metadata.file)} · ${metadata.links.length} ek bağ · ${metadata.skipped} eşleşmeyen koşul</span><button id="meta-clear">Kaldır</button>`:''}`;
+  return `<button type="button" id="meta-load">Metadata yükle</button><input id="meta-file" type="file" accept=".config,.xml" class="meta-input" tabindex="-1" aria-label="Metadata dosyası">${metadata.file?`<span class="dim meta-now">${esc(metadata.file)}: ${nf(metadata.links.length)} ek bağ${metadata.skipped?` · ${nf(metadata.skipped)} koşul eşleşmedi`:''}</span><button type="button" id="meta-clear">Kaldır</button>`:''}`;
+}
+// what came out of the file, in words: a file that fits nothing must not look like a button that does nothing
+function metadataSay(m){
+  const no=[[m.why.table,'tablosu bu veritabanında yok'],[m.why.column,'kolonu tabloda yok'],[m.why.twice,'tablo adı birden çok şemada var']].filter(x=>x[0]).map(([n,t])=>`${nf(n)} koşulun ${t}`).join(', ');
+  const known=m.known?` ${nf(m.known)} ilişki zaten yabancı anahtar olarak var.`:'';
+  if(!m.links.length&&!m.known)return[`${m.file} okundu ama bu veritabanıyla eşleşen ilişki bulunamadı${no?`: ${no}`:''}. Doğru veritabanına bağlı olduğunu kontrol et.`,1];
+  return[`${m.file} yüklendi: ${nf(m.links.length)} ilişki eklendi, kesikli mavi çizgiyle gösterilir.${known}${no?` Eşleşmeyen: ${no}.`:''}`,0];
 }
 function bindMetadata(){
-  const input=$('#meta-file'),schema=S;
+  const input=$('#meta-file'),button=$('#meta-load'),schema=S,at=tab;
+  // the list of open options stays open, so the result is seen where the button was
+  const again=()=>{er.pos={};er.vb=null;erMem.clear();keepMeta();keepLayout();show(tab);const o=$('.er-options');if(o)o.open=true};
+  button.onclick=()=>input.click();
   input.onchange=async()=>{
     const file=input.files[0];if(!file)return;
+    button.disabled=true;button.textContent='Okunuyor…';
     try{
-      const xml=await file.text();if(S!==schema||!input.isConnected)return;
-      metadata={...readRelations(xml),file:file.name};er.pos={};er.vb=null;erMem.clear();keepMeta();keepLayout();show(tab);
-    }catch(e){msg(e.message,1);input.value=''}
+      const xml=await file.text().catch(()=>{throw Error('Dosya okunamadı. Taşınmış, silinmiş ya da başka bir programda açık olabilir.')});await new Promise(r=>setTimeout(r,30));// let "Okunuyor…" be drawn: a big file takes a second
+      if(S!==schema||tab!==at)return;
+      const m={...readRelations(xml),file:file.name};
+      metadata={links:m.links,file:m.file,skipped:m.skipped};again();msg(...metadataSay(m));
+    }catch(e){msg(e.message,1);input.value='';button.disabled=false;button.textContent='Metadata yükle'}
   };
-  if($('#meta-clear'))$('#meta-clear').onclick=()=>{metadata={links:[],file:'',skipped:0};er.pos={};er.vb=null;erMem.clear();keepMeta();keepLayout();show(tab)};
+  if($('#meta-clear'))$('#meta-clear').onclick=()=>{metadata={links:[],file:'',skipped:0};again();msg('Metadata kaldırıldı')};
 }
 let IXR=null;// index rows as filtered on screen, for Excel
 function indexView(){
@@ -223,7 +240,9 @@ async function load(){
   sel=0;er={...er,schema:'',hops:99,pos:{},vb:null};
   $('#login').hidden=true;$('#login').innerHTML='';$('#app').hidden=false;$('#dbs').innerHTML=opts(S.dbs.map(d=>[d,d]),S.db);info();show(tab)}
 const hub=()=>VT().map(t=>[links(t.oid),t.oid]).sort((a,b)=>b[0]-a[0])[0]?.[1]||0;
-function info(){for(const g of Object.keys(GRP)){const n=S.tables.filter(t=>HID[t.oid]===g).length,c=$('#'+g);c.checked=grpOn(g);c.disabled=!n&&!c.checked;$(`#${g}n`).textContent=`(${nf(n)})`}$('#info').innerHTML=[`PG ${S.version.split(' ')[0]}`,S.size,`${nf(VT().length)} tablo`].map(x=>`<span>${esc(x)}</span>`).join(' · ')}
+// show or hide a group everywhere; the boxes are on the catalog screen
+function grpSet(g,v){if(g==='tapu')tapu=v;else nd=v;er.pos={};er.vb=null;if(!vis(sel)){sel=0;im=newIm()}info()}
+function info(){$('#info').innerHTML=[`PG ${S.version.split(' ')[0]}`,S.size,`${nf(VT().length)} tablo`].map(x=>`<span>${esc(x)}</span>`).join(' · ')}
 function show(t){tab=t;
   $('#nav').innerHTML=MENU.map(([g,...k])=>`<b>${g}</b>`+k.map(x=>`<button data-t="${x}" class="${x===t?'on':''}"${x===t?' aria-current="page"':''} title="${TABS[x][0]}"><svg viewBox="0 0 24 24"><path d="${TABS[x][2]}"/></svg><span>${TABS[x][0]}</span></button>`).join('')).join('');
   $('#ttl').textContent=TABS[t][0];$('#sub').textContent=$('#sub').title=TABS[t][1];$('#svg').hidden=$('#png').hidden=t!=='er';$('#xlsx').hidden=t==='er'||t==='yukselt';$('#out').hidden=t==='aktar';closeChooser();$('#chooser').hidden=!LISTED.includes(t);if(LISTED.includes(t))chooserLabel();
@@ -406,7 +425,7 @@ function impView(){
   const m=$('#main');if(!im.t){m.innerHTML='<div class="empty"><p>Kayıtlarını incelemek için bir tablo seç.</p><button class="go" id="pickt">Tablo seç</button></div>';$('#pickt').onclick=()=>$('#choose').click();return}
   if(im.loading){m.innerHTML=loading('Bağlı kayıtlar inceleniyor','İlişkiler ve eşleşen kayıtlar aranıyor, lütfen bekleyin');return}
   if(im.res){m.innerHTML=`<div class="bar"><button id="ib">← Kayıtlara dön</button><span class="sp"></span></div><div id="doc" class="card pad">${impHtml(im.res)}</div>`;
-    $('#ib').onclick=()=>{im.res=null;impView()};if($('#shw'))$('#shw').onclick=e=>{for(const g of e.target.dataset.g.split(' '))if(!grpOn(g))$('#'+g).click()};
+    $('#ib').onclick=()=>{im.res=null;impView()};if($('#shw'))$('#shw').onclick=e=>{for(const g of e.target.dataset.g.split(' '))grpSet(g,true);show(tab)};
     return}
   m.innerHTML='<div id="grid" class="card fill"></div><div id="act"></div><div id="column-filter" popover></div>';
   grid()}
@@ -623,9 +642,10 @@ function catalogList(){
 }
 function dictView(){
   const main=$('#main');
-    const schemas=[...new Set(VT().map(t=>t.schema))];
+    const schemas=[...new Set(VT().map(t=>t.schema))],gruplar=Object.keys(GRP).map(g=>[g,S.tables.filter(t=>HID[t.oid]===g).length]).filter(x=>x[1]);
     if(!schemas.includes(catalog.schema))catalog.schema='';
-    main.innerHTML=`<div class="bar catalog-tools"><input id="catalog-query" type="search" aria-label="Tablo ya da kolon adı" placeholder="Tablo ya da kolon adı" value="${esc(catalog.query)}"><select id="catalog-schema" aria-label="Şema">${opts([['','Tüm şemalar'],...schemas.map(n=>[n,n])],catalog.schema)}</select></div><div id="doc" class="card lst-card"></div>`;
+    main.innerHTML=`<div class="bar catalog-tools"><input id="catalog-query" type="search" aria-label="Tablo ya da kolon adı" placeholder="Tablo ya da kolon adı" value="${esc(catalog.query)}"><select id="catalog-schema" aria-label="Şema">${opts([['','Tüm şemalar'],...schemas.map(n=>[n,n])],catalog.schema)}</select>${gruplar.length?`<span class="sp"></span>${gruplar.map(([g,n])=>`<label><input type="checkbox" data-grp="${g}"${grpOn(g)?' checked':''}>${GRP[g]} <span class="dim">&nbsp;(${nf(n)})</span></label>`).join('')}<span class="q" tabindex="0" data-tip="Bu tablolar baştan gizlidir. İşaretlersen katalogda, diyagramda, indekslerde ve Pano'da da görünür. Bağımlılık hesabı gizliyken de onları sayar.">?</span>`:''}</div><div id="doc" class="card lst-card"></div>`;
+    main.onchange=e=>{const g=e.target.dataset?.grp;if(tab==='dict'&&g){grpSet(g,e.target.checked);dictView();$(`[data-grp="${g}"]`)?.focus()}};
     $('#catalog-query').oninput=e=>{catalog.query=e.target.value;catalog.page=0;catalogList()};
     $('#catalog-schema').onchange=e=>{catalog.schema=e.target.value;catalog.page=0;catalogList()};
     catalogList();
@@ -743,7 +763,6 @@ function palette(){
 document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&!e.altKey&&e.key.toLowerCase()==='k'){e.preventDefault();palette()}});
 $('#find').onclick=palette;
 $('#bye').onclick=run(async()=>{try{await api('logout',{is:!!MEM.yukIs})}finally{tok=sessionStorage.tok='';login()}});
-$('#tapu').onchange=$('#nd').onchange=()=>{tapu=$('#tapu').checked;nd=$('#nd').checked;er.pos={};er.vb=null;if(!vis(sel)){sel=0;im=newIm()}info();show(tab)};
 $('#nav').onclick=e=>{const b=e.target.closest('[data-t]');if(b)show(b.dataset.t)};
 $('#lq').oninput=list;$('#li').onclick=e=>{const b=e.target.closest('[data-o]');if(b){if(tab==='er')er.hops=Number(b.dataset.o)?1:99;pick(b.dataset.o);$('#choose').focus()}};
 // While a database opens nothing else can be clicked into the old one; if its structure can not be read, the server goes back too.

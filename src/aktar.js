@@ -12,10 +12,24 @@ async function aktarView() {
   const m = $('#main'), s = S;
   if (!INF) {
     m.innerHTML = loading();
-    try { INF = await api('imp/info', {}); } catch (e) { if (S === s && tab === 'aktar') m.innerHTML = `<div class="empty"><p>${esc(e.message)}</p></div>`; return; }
+    try { INF = await api('imp/info', {}); } catch (e) { if (S !== s || tab !== 'aktar') return; if (/Aktarım kullanıcısı gerekli/.test(e.message)) return aktarGiris(); m.innerHTML = `<div class="empty"><p>${esc(e.message)}</p></div>`; return; }
     if (S !== s || tab !== 'aktar') return;
   }
   aktarDraw();
+}
+// Writing has a login of its own, asked for only here and kept until logout
+function aktarGiris() {
+  const m = $('#main'); m.onchange = m.onclick = m.ondrop = m.ondragover = null;
+  m.innerHTML = `<div class="card pad ia-giris"><form id="ia-giris"><h2>Yazan kullanıcıyla giriş</h2><p class="dim">Veri aktarımı ayrı bir kullanıcıyla yazar. <b>${YAZAN}</b> yalnız senin yetki verdiğin tablolara yazabilir.</p>
+    <label class="fld"><span>${YAZAN} parolası</span><input name="password" type="password" autocomplete="off" required></label><p class="err" role="alert" hidden></p><button class="go">Devam</button>
+    <p class="dim small">Kullanıcı henüz yok mu? <button type="button" class="txt" id="ia-ilk">İlk kurulum</button></p></form></div>`;
+  const f = $('#ia-giris'), er = f.querySelector('.err'), go = f.querySelector('.go'); f.password.focus();
+  $('#ia-ilk').onclick = () => kurulumBox({...MEM.conn, db: S.db}).then(r => { if (r) f.password.focus(); });
+  f.onsubmit = async e => {
+    e.preventDefault(); go.disabled = true; er.hidden = true;
+    try { await api('yetki/gir', {password: f.password.value}); f.reset(); INF = null; if (tab === 'aktar') aktarView(); }
+    catch (x) { er.textContent = x.message; er.hidden = false; f.password.select(); } finally { go.disabled = false; }
+  };
 }
 // keep: the state before, when the same file is read again with other options
 async function iaOpen(files, o = {}, keep = null) {
@@ -33,8 +47,7 @@ function iaInit() {
   a.fmt = {...a.fmt, ...guessFormat(s.sample, s)};
   a.cols = s.cols.map((c, i) => ({src: i + 1, file: c.name, on: true, name: slug(c.name, used), ty: c.hint || guessType(s.sample.map(r => r[i + 1]), a.fmt.decimal), to: ''}));
   if (!a.name) a.name = slug(baseName(s.name));
-  if (!a.schema) a.schema = (INF.schemas.find(x => x.name === 'public' && x.create) || INF.schemas.find(x => x.create) || {}).name || '';
-  if (!INF.schemas.some(x => x.create)) a.mode = 'old';
+  if (!a.schema) a.schema = (INF.schemas.find(x => x.create) || INF.schemas[0] || {}).name || '';
   if (used.has(a.idcol)) a.idcol = slug(used.has('gid') ? 'id' : 'gid', new Set(used));// the file has its own id: the added key gets another name
   a.g = null;
   const g = s.geom ? {kind: 'g'} : guessWkt(s) || guessXY(s, a.fmt.decimal);
@@ -95,13 +108,27 @@ function iaPlan() {
   if (g) p.geom = {kind: g.kind, wkt: g.wkt, x: g.x, y: g.y, z: g.z, col: old ? g.tcol : g.col.trim(), from: g.srid || 0, prj: g.srid ? '' : g.prj, to: g.to === 'src' ? g.srid : +g.to || 4326, dims: g.dims, multi: g.multi, fix: g.fix, flip: g.flip, index: g.index};
   return p;
 }
+// rights the import user still lacks for what is asked, in words; the first word says on what
+function iaEksik() {
+  const a = ia, t = a.tgt; if (a.mode !== 'old') return a.schema && !INF.schemas.find(x => x.name === a.schema)?.create ? ['tablo oluşturma'] : [];
+  if (!t) return [];
+  return [(!t.insert || !t.select) && 'ekleme', (a.conflict === 'update' || a.fill_key) && !t.update && 'güncelleme', a.truncate && !t.truncate && 'boşaltma', t.cols.some(c => c.seq && !c.seq.ok) && 'anahtar sırası'].filter(Boolean);
+}
+const iaYetki = run(async (table = 0) => {
+  const a = ia, old = a.mode === 'old' || table;
+  const p = table ? {table, update: true} : old ? {table: a.table, update: a.conflict === 'update' || a.fill_key, truncate: a.truncate} : {schema: a.schema};
+  if (!await yetkiBox(p)) return;
+  a.ek = 0; const r = await api('imp/info', a.mode === 'old' && a.table ? {table: a.table} : {}); INF = r; if (ia !== a) return;
+  if (r.target) a.tgt = r.target; msg('Yetki verildi, yönetici bağlantısı kapatıldı'); if (tab === 'aktar') aktarDraw();
+});
 // what still stops a check, in words; '' when ready
 function iaReady() {
   const a = ia, g = iaGeo(), old = a.mode === 'old';
   if (!a.src) return 'Önce bir dosya seç.';
   if (old && !a.table) return 'Hedef tabloyu seç.';
   if (old && !a.tgt) return a.terr || 'Hedef tablo okunuyor, biraz bekle.';
-  if (!old && !a.schema) return 'Bu veritabanında tablo oluşturabileceğin bir şema yok. Var olan bir tabloya aktarabilirsin.';
+  if (!old && !a.schema) return 'Yeni tablo için bir şema seç.';
+  if (iaEksik().length) return 'Önce yazma yetkisi ver.';
   if (!old && !a.name.trim()) return 'Yeni tabloya bir ad ver.';
   if (!iaPlan().cols.length && !g) return 'Aktarılacak en az bir kolon seç.';
   if (g) {
@@ -152,6 +179,9 @@ const iaRun = run(async () => {
   if (!ok || ia !== a) return;
   a.work = 'Veritabanına yazılıyor…';
   try { aktarDraw(); a.res = await api('imp/run', iaPlan()); a.job = null; a.chk = null; }
+  catch (e) { // a trigger of the table writes to another one: that table needs the right, too
+    const t = e.message.match(/^Yetkin yok: (.+) — Tablonun tetikleyicisi/), l = t ? S.tables.filter(x => x.name === t[1]) : []; a.ek = l.length === 1 ? l[0].oid : 0; throw e;
+  }
   finally { a.work = ''; if (ia === a && tab === 'aktar') aktarDraw(); }
   refresh().catch(() => {});
 });
@@ -192,13 +222,14 @@ function aktarDraw() {
     ${fo.length ? `<div class="ia-row">${fo.join('')}</div>` : ''}${(s.notes || []).map(n => `<p class="warnline">${esc(n)}</p>`).join('')}
     <div class="scroll ia-prev"><table><thead><tr>${s.geom ? '<th>Geometri</th>' : ''}${s.cols.map(c => `<th>${esc(c.name)}</th>`).join('')}</tr></thead><tbody>${prev.map(r => `<tr>${s.geom ? `<td class="dim">${esc(kindOf(r) || '–')}</td>` : ''}${r.slice(1).map(v => `<td>${v == null || v === '' ? '<span class="dim">–</span>' : esc(cut(v, 60))}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
   // 2 target
-  const canNew = INF.schemas.some(x => x.create), tk = T2?.cols.filter(c => c.pk) || [];
+  const eksik = iaEksik(), tk = T2?.cols.filter(c => c.pk) || [];
   const tinfo = !old ? '' : a.terr ? `<p class="err">${esc(a.terr)}</p>` : !a.table ? '' : !T2 ? '<p class="dim">Tablo okunuyor…</p>' :
-    `<p class="dim ia-tinfo">${nf(T2.cols.length)} kolon${T[a.table]?.rows != null ? ` · yaklaşık ${nf(T[a.table].rows)} kayıt` : ''} · anahtar: ${tk.length ? esc(tk.map(c => c.n).join(', ')) : 'yok'}${T2.cols.filter(c => c.seq).map(c => ` · <b>${esc(c.n)}</b> sıradan gelir (${esc(c.seq.name)}, son değer ${c.seq.last == null ? 'yok' : nf(c.seq.last)})${c.seq.behind ? ' <span class="tag update">sıra geride</span>' : ''}`).join('')}${T2.insert ? '' : ' · <span class="tag delete">ekleme yetkin yok</span>'}</p>`;
-  const target = `<div class="seg" role="group" aria-label="Hedef"><button data-a="mode:new" class="${old ? '' : 'on'}"${canNew ? '' : ' disabled'}>Yeni tablo</button><button data-a="mode:old" class="${old ? 'on' : ''}">Var olan tablo</button></div>
+    `<p class="dim ia-tinfo">${nf(T2.cols.length)} kolon${T[a.table]?.rows != null ? ` · yaklaşık ${nf(T[a.table].rows)} kayıt` : ''} · anahtar: ${tk.length ? esc(tk.map(c => c.n).join(', ')) : 'yok'}${T2.cols.filter(c => c.seq).map(c => ` · <b>${esc(c.n)}</b> sıradan gelir (${esc(c.seq.name)}, son değer ${c.seq.last == null ? 'yok' : nf(c.seq.last)})${c.seq.behind ? ' <span class="tag update">sıra geride</span>' : ''}`).join('')}</p>`;
+  const target = `<div class="seg" role="group" aria-label="Hedef"><button data-a="mode:new" class="${old ? '' : 'on'}">Yeni tablo</button><button data-a="mode:old" class="${old ? 'on' : ''}">Var olan tablo</button></div>
     <div class="ia-row">${old ? fld('Tablo', `<input data-k="table" list="ia-tables" placeholder="Tablo adı yaz ya da seç" value="${esc(a.table ? tn(a.table) : '')}"><datalist id="ia-tables">${VT().map(t => `<option value="${esc(tn(t.oid))}">`).join('')}</datalist>`) +
       (T2 ? fld('Anahtarı tabloda olan satır', sel('conflict', [['', 'Dur, hiçbir şey yazma'], ['skip', 'Atla, tablodakini koru'], ['update', 'Tablodaki kaydı güncelle']], a.conflict, 'Anahtarı tabloda olan satır'), 'Yalnız anahtar kolonu dosyadan geliyorsa geçerlidir.') : '')
-      : fld('Şema', sel('schema', INF.schemas.filter(x => x.create).map(x => [x.name, x.name]), a.schema, 'Şema')) + fld('Tablo adı', `<input data-k="name" value="${esc(a.name)}" maxlength="63" spellcheck="false">`) + fld('Anahtar kolonu', `<input data-k="idcol" value="${esc(a.idcol)}" maxlength="63" spellcheck="false" placeholder="yok">`, 'Kendiliğinden artan anahtar kolonu eklenir (bigint identity). Boş bırakırsan eklenmez.')}</div>
+      : fld('Şema', sel('schema', INF.schemas.map(x => [x.name, x.name]), a.schema, 'Şema')) + fld('Tablo adı', `<input data-k="name" value="${esc(a.name)}" maxlength="63" spellcheck="false">`) + fld('Anahtar kolonu', `<input data-k="idcol" value="${esc(a.idcol)}" maxlength="63" spellcheck="false" placeholder="yok">`, 'Kendiliğinden artan anahtar kolonu eklenir (bigint identity). Boş bırakırsan eklenmez.')}</div>
+    ${eksik.length ? `<p class="warnline">${esc(INF.user)} ${old ? 'bu tabloya' : 'bu şemada'} henüz yazamıyor (eksik yetki: ${eksik.join(', ')}). <button type="button" data-a="yetki">Yetki ver…</button></p>` : ''}${a.ek ? `<p class="warnline">Tablonun tetikleyicisi <b>${esc(tn(a.ek))}</b> tablosuna da yazıyor. <button type="button" data-a="ekyetki">Ona da yetki ver…</button></p>` : ''}
     ${tinfo}${old && T2 ? `<div class="ia-row">${T2.cols.some(c => c.seq) ? chk('fix_seq', a.fix_seq, 'Geride kalan sırayı düzelt', 'Sıranın son değeri tablodaki en büyük anahtardan küçükse, eklemeden önce ona çekilir. Yoksa yeni kayıtlar var olan anahtarlarla çakışır.') : ''}${tk.length === 1 && tk[0].int && !tk[0].def && !tk[0].identity ? chk('fill_key', a.fill_key, `${esc(tk[0].n)} değerini en büyükten devam ettir`, 'Bu anahtarın sırası ya da varsayılanı yok. Seçersen tablo kilitlenir ve yeni satırlar en büyük değer + 1, + 2 … alır.') : ''}${chk('truncate', a.truncate, 'Önce tabloyu boşalt', 'Tablodaki bütün kayıtlar silinir, sonra dosya yazılır. Aynı işlemde: aktarım hata verirse silme de geri alınır.')}</div>` : ''}`;
   // 3 columns
   const tcols = T2 ? [['', '— aktarma —'], ...T2.cols.filter(c => !c.gen && !T2.geoms.some(x => x.n === c.n)).map(c => [c.n, `${c.n} · ${c.t}${c.nn && !c.def && !c.identity ? ' *' : ''}`])] : [];
@@ -243,6 +274,8 @@ function iaAct(k) {
   const a = ia;
   if (k === 'check') return iaCheck();
   if (k === 'run') return iaRun();
+  if (k === 'yetki') return iaYetki();
+  if (k === 'ekyetki') return iaYetki(a.ek);
   if (k === 'new') { iaDrop(a); ia = newIa(); return aktarDraw(); }
   if (k === 'open') { sel = a.res.oid; return show('imp'); }
   if (k === 'cat') { const t = T[a.res.oid]; if (t) catalog = {schema: t.schema, query: t.name, page: 0}; return show('dict'); }

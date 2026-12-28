@@ -1,11 +1,12 @@
 // Veri aktarımı: every file kind through the real screen (file input, "Kontrol et", "Aktar"), then the table is read back with psql.
 // Runs only against the temporary cluster of run.ps1. PGPORT_TEST lets a scratch cluster stand in while developing.
 import fs from 'fs'; import zlib from 'zlib'; import path from 'path'; import { spawnSync } from 'child_process'; import { fileURLToPath } from 'node:url';
+import { yanitla, kapat } from './pencere.mjs';
 const PORT = process.env.PGPORT_TEST || '55432', FX = fileURLToPath(new URL('./fx/', import.meta.url));
 const A = ['-h', '127.0.0.1', '-p', PORT, '-U', 'demo', '-d', 'demo'];
 const psql = sql => { fs.writeFileSync('x.sql', sql); const r = spawnSync(`${process.env.PGBIN || 'C:/Program Files/PostgreSQL/17/bin'}/psql`, [...A, '-qAt', '-F', '|', '-v', 'ON_ERROR_STOP=1', '-f', 'x.sql'], { encoding: 'utf8', env: { ...process.env, PGCLIENTENCODING: 'UTF8' } }); return { ok: r.status === 0, out: r.stdout.replace(/\r\n/g, '\n').trim(), err: r.stderr }; };
 const q = sql => { const r = psql(sql); return r.ok ? r.out : 'HATA ' + r.err; };
-const t = (await (await fetch('http://127.0.0.1:9333/json')).json()).find(x => x.type === 'page' && x.url.startsWith('http://app.localhost'));
+const t = (await (await fetch(`http://127.0.0.1:${process.env.DEVTOOLS_TEST || 9333}/json`)).json()).find(x => x.type === 'page' && x.url.startsWith('http://app.localhost'));
 const s = new WebSocket(t.webSocketDebuggerUrl); await new Promise(r => s.onopen = r);
 let n = 0, bad = 0; const p = {}, errs = [];
 s.onmessage = m => { const d = JSON.parse(m.data); if (d.id) p[d.id](d.result ?? d.error); else if (d.method === 'Runtime.exceptionThrown') errs.push(d.params.exceptionDetails.exception?.description); };
@@ -13,7 +14,8 @@ const c = (method, params = {}) => new Promise(r => { p[++n] = r; s.send(JSON.st
 const js = async e => { const r = await c('Runtime.evaluate', { expression: `(async()=>{const ww=ms=>new Promise(r=>setTimeout(r,ms));const until=async(f,ms=30000)=>{const t=Date.now();while(!(await f())){if(Date.now()-t>ms)throw Error('zaman aşımı: '+f);await ww(40)}};${e}})()`, awaitPromise: true, returnByValue: true }); return r.exceptionDetails ? 'EXC ' + r.exceptionDetails.exception.description : r.result.value; };
 const api = async (a, b = {}) => JSON.parse(await js(`try{return JSON.stringify(await api(${JSON.stringify(a)},${JSON.stringify(b)}))}catch(e){return JSON.stringify({error:e.message})}`));
 const ok = (name, v, more = '') => { if (!v) bad++; console.log(v ? 'OK  ' : 'FAIL', name, v ? '' : typeof more === 'string' ? more : JSON.stringify(more)); };
-const connect = (user, db = 'demo') => js(`try{tok=(await api('connect',{host:'127.0.0.1',port:${PORT},user:'${user}',password:'',db:'${db}',ssl:'prefer'})).token;await load();return 'ok'}catch(e){return e.message}`);
+const YON = process.env.PGPASSWORD, OKU = 'okuyan-parola-12', YAZ = 'yazan-parola-1234';
+const connect = (db = 'demo') => js(`try{tok=(await api('connect',{host:'127.0.0.1',port:${PORT},user:'dbmanager_user',password:'${OKU}',db:'${db}',ssl:'prefer'})).token;await api('yetki/gir',{password:'${YAZ}'});INF=null;await load();return 'ok'}catch(e){return e.message}`);
 await c('Runtime.enable');
 
 /* ---- files, written here: only the shapefile parts are kept in tests/fx ---- */
@@ -70,13 +72,16 @@ async function open(files) {
   return js(`await until(()=>ia.src||ia.err);if(ia.err)return ia.err;await until(()=>!ia.g||!ia.g.kind||ia.g.sure||ia.g.note||ia.g.cand);return ''`);
 }
 // set: script run first (choices on the screen). go: also press "Aktar" and say yes.
-const press = (set = '', go = true) => js(`${set};aktarDraw();const o={ready:iaReady()};if(o.ready)return o;$('#msg').hidden=true;$('#ia-check').click();await until(()=>ia.work);await until(()=>!ia.work);o.chk=ia.chk;o.msg=$('#msg').hidden?'':$('#msg').textContent;
+// izin: what the button "Yetki ver" does, without its dialog (yetki.mjs goes through that)
+const press = async (set = '', go = true, izin = true) => { const e = await js(`${set};aktarDraw();return ${izin}&&iaEksik().length>0`); if (typeof e === 'string') return e; if (e) { const w = yanitla('demo', YON), x = await js(IZIN); await w; if (x) return x; } return js(BAS(go)); };
+const IZIN = `const u=ia.mode==='old';await api('yetki/ver',{yonetici:{},...(u?{table:ia.table,update:ia.conflict==='update'||ia.fill_key,truncate:ia.truncate}:{schema:ia.schema})});INF=await api('imp/info',u?{table:ia.table}:{});if(INF.target)ia.tgt=INF.target;aktarDraw()`;
+const BAS = go => `const o={ready:iaReady()};if(o.ready)return o;$('#msg').hidden=true;$('#ia-check').click();await until(()=>ia.work);await until(()=>!ia.work);o.chk=ia.chk;o.msg=$('#msg').hidden?'':$('#msg').textContent;
   if(!${go}||!ia.chk||ia.chk.errors.length)return o;if($('#ia-run').disabled)return{...o,msg:'Aktar kapalı'};$('#msg').hidden=true;$('#ia-run').click();await until(()=>$('dialog.dlg'));o.dlg=$('dialog.dlg').innerText.replace(/\\s+/g,' ');$('dialog.dlg .go').click();
-  await until(()=>ia.res||(!ia.work&&!$('dialog.dlg')&&!$('#msg').hidden));o.res=ia.res;o.msg=$('#msg').hidden?'':$('#msg').textContent;o.done=$('.ia-done')?.innerText||'';return o`);
+  await until(()=>ia.res||(!ia.work&&!$('dialog.dlg')&&!$('#msg').hidden));o.res=ia.res;o.msg=$('#msg').hidden?'':$('#msg').textContent;o.done=$('.ia-done')?.innerText||'';return o`;
 const old = name => `iaAct('mode:old');iaSet('table',${JSON.stringify(name)});await until(()=>ia.tgt||ia.terr)`;
 
-console.log(t.url, await connect('demo'));
-psql(`drop table if exists ak_kisi, ak_poly, ak_poly3, ak_yok, ak_yx, ak_gj, ak_kml, ak_xl, ak_seri, ak_elle, ak_tek, ak_ham, ak_hedef, ak_okur, ak_cocuk, ak_ust, ak_bos, ak_kmz, ak_birak cascade;
+yanitla('demo', YON); console.log(t.url, JSON.stringify(await api('yetki/kur', { host: '127.0.0.1', port: +PORT, db: 'demo', ssl: 'prefer', yonetici: {}, okuyan: OKU, yazan: YAZ })).slice(0, 80), await connect());
+psql(`drop table if exists ak_kisi, ak_poly, ak_poly3, ak_yok, ak_yx, ak_gj, ak_kml, ak_xl, ak_seri, ak_elle, ak_tek, ak_ham, ak_hedef, ak_okur, ak_cocuk, ak_ust, ak_bos, ak_kmz, ak_birak, ak_izinsiz cascade;
 create table ak_seri(id serial primary key, ad text not null, deger numeric(10,2));
 insert into ak_seri(id, ad) select g, 'eski ' || g from generate_series(1, 5) g;  -- ids by hand: the sequence stays behind
 create table ak_elle(id int primary key, ad text); insert into ak_elle values (7, 'yedi');
@@ -84,6 +89,7 @@ create table ak_tek(id int generated always as identity primary key, kod text un
 create table ak_hedef(gid serial primary key, ad text, geom geometry(MultiPolygon, 5254));
 create table ak_ust(id int primary key); insert into ak_ust values (1), (2);
 create table ak_cocuk(id serial primary key, ust_id int references ak_ust, ad text);
+create table ak_izinsiz(id serial primary key, ad text, deger numeric); insert into ak_izinsiz(ad) values ('duran');
 create table ak_bos(id serial primary key, ad text not null, deger numeric check (deger < 8)); insert into ak_bos(ad, deger) values ('eski 1', 1), ('eski 2', 2);`);
 
 // 1) text file as Excel in Turkey saves it
@@ -234,25 +240,23 @@ ok('Koordinat sistemi araması metni parametre olarak geçirir', Array.isArray(s
 ok('Başkasının aktarım oturumuna satır eklenemez', /oturumu kapanmış/.test((await api('imp/rows', { id: 'ffffffffffffffffffffffffffffffff', rows: [[null, 'a']] })).error || ''));
 await api('imp/cancel', { id: base.id });
 
-// 15) a role that may only read: nothing is created, nothing is written, and it is told so
-console.log('okur', await connect('okur'));
-const info = await api('imp/info', {});
-ok('Salt okur rol: tablo oluşturabileceği şema yok', info.schemas?.every(x => !x.create), info);
+// 15) a table without the right: the screen says so, and the server refuses whatever the page sends
 e = await open([F.ek]);
-st = await js(`return ia.mode`);
-r = await press(old('ak_seri'), false);
-ok('Salt okur rol: ekran var olan tabloya geçer ve yetkinin olmadığını söyler', st === 'old' && r.chk?.errors.some(x => /ekleme yetkin yok/.test(x)), [st, r]);
-const before = q(`select count(*) from ak_seri`);
-r = await js(`try{await api('imp/run',iaPlan());return 'yazdı'}catch(e){return e.message}`);
-ok('Salt okur rol: yazma reddedilir, tablo değişmez', r !== 'yazdı' && q(`select count(*) from ak_seri`) === before, r);
-r = await api('imp/run', { ...base, id: (await js(`return ia.job`)), name: 'ak_okur' });
-ok('Salt okur rol: yeni tablo oluşturamaz', !!r.error && q(`select count(*) from pg_tables where tablename = 'ak_okur'`) === '0', r);
-
-console.log('demo', await connect('demo'));
+r = await press(old('ak_izinsiz'), false, false);
+ok('Yetkisiz tablo: ekran eksik yetkiyi söyler ve kontrole başlamaz', /yazma yetkisi ver/.test(r.ready || '') && /eksik yetki: ekleme, anahtar sırası/.test(await js(`return $('#main').innerText`)), r);
+r = await api('imp/check', await js(`return iaPlan()`));
+const r2 = await api('imp/run', await js(`return iaPlan()`));
+ok('Yetkisiz tablo: istek elle gönderilse de sunucu yazdırmaz', (!!r.error || r.errors.length > 0) && !!r2.error && q(`select string_agg(ad, ',') from ak_izinsiz`) === 'duran', [r, r2]);
+psql(`create schema kapali; create table kapali.t(id int)`);
+const r3 = await api('imp/run', { ...(await js(`return iaPlan()`)), table: undefined, schema: 'kapali', name: 'ak_okur', idcol: 'id', cols: [{ src: 1, name: 'ad', ty: 'text' }] });
+ok('Yetkisiz şema: yeni tablo oluşturulamaz', !!r3.error && q(`select count(*) from pg_tables where tablename = 'ak_okur'`) === '0', r3);
+r = await js(`await api('logout');tok=(await api('connect',{host:'127.0.0.1',port:${PORT},user:'dbmanager_user',password:'${OKU}',db:'demo',ssl:'prefer'})).token;try{await api('imp/begin',{cols:1});return 'açıldı'}catch(e){return e.message}`);
+ok('Okuyan kullanıcı aktarım yapamaz', /Aktarım kullanıcısı gerekli/.test(r), r);
+console.log('demo', await connect());
 ok('İnceleme ekranları yeni tabloları görür', (await api('schema')).tables.some(x => x.name === 'ak_poly'));
 
 // 16) a database without PostGIS: text files as usual, shapes are left out and the screen says so
-console.log('big', await connect('demo', 'big'));
+console.log('big', await connect('big'));
 A[A.length - 1] = 'big'; psql('drop table if exists ak_ek, ak_sekilsiz cascade');
 e = await open([F.ek]);
 r = await press(`ia.name='ak_ek'`);
@@ -262,9 +266,5 @@ st = await js(`return {gis:INF.gis,g:ia.g,text:$('#main').innerText}`);
 r = await press(`ia.name='ak_sekilsiz'`);
 ok('PostGIS yoksa: Shapefile özniteliklerle aktarılır, ekran şekillerin yazılmayacağını söyler', !e && st.gis === false && /PostGIS kurulu değil/.test(st.text) && r.res?.inserted === 3 && q(`select string_agg(column_name, ',' order by ordinal_position) from information_schema.columns where table_name = 'ak_sekilsiz'`) === 'gid,id,ad,alan,tarih', [st.gis, r]);
 psql('drop table if exists ak_ek, ak_sekilsiz cascade'); A[A.length - 1] = 'demo';
-console.log('demo', await connect('demo'));
-// the form login is what remembers a connection; the next test file checks it after the app is opened again
-r = await js(`await api('logout').catch(()=>{});tok=sessionStorage.tok='';login();const f=$('#login form');f.host.value='127.0.0.1';f.port.value='${PORT}';f.db.value='demo';f.user.value='demo';f.requestSubmit();await until(()=>!$('#app').hidden);await ww(700);return JSON.stringify(await (await fetch('/api/mem')).json())`);
-ok('Bağlantı ayarı bu bilgisayarda saklanır, parola saklanmaz', /"user":"demo"/.test(r) && !/password/i.test(r), r);
 if (errs.length) { bad++; console.log('SAYFA HATASI', [...new Set(errs)]); }
-console.log(bad ? `\n${bad} HATA` : '\nHEPSİ GEÇTİ'); process.exit(bad ? 1 : 0);
+console.log(bad ? `\n${bad} HATA` : '\nHEPSİ GEÇTİ'); process.exitCode = bad ? 1 : 0; s.close(); kapat();

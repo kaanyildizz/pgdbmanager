@@ -11,12 +11,14 @@ axum = "0.8"
 base64 = "0.22"
 getrandom = "0.3"
 native-tls = "0.2"
-postgres-native-tls = "0.5"
+postgres-protocol = "0.6" # already in the tree through tokio-postgres, as the next two
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11" # already in the tree through tokio-postgres
+socket2 = "0.6"
 tao = "0.38"
 tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "sync"] }
+tokio-native-tls = "0.3"
 tokio-postgres = "0.7"
 tower = { version = "0.5", features = ["util"] }
 webview2-com = "0.39" # same as wry uses

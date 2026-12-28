@@ -1,5 +1,5 @@
 import fs from 'fs';
-const t = (await (await fetch('http://127.0.0.1:9333/json')).json()).find(x => x.type === 'page');
+const t = (await (await fetch(`http://127.0.0.1:${process.env.DEVTOOLS_TEST || 9333}/json`)).json()).find(x => x.type === 'page');
 const s = new WebSocket(t.webSocketDebuggerUrl); await new Promise(r => s.onopen = r);
 let n = 0; const p = {}, errs = [];
 s.onmessage = m => { const d = JSON.parse(m.data); if (d.id) p[d.id](d.result ?? d.error); else if (d.method === 'Runtime.exceptionThrown') errs.push(d.params.exceptionDetails.exception?.description); else if (d.method === 'Log.entryAdded') errs.push(d.params.entry.text.slice(0, 200)); };
@@ -13,7 +13,7 @@ const db = process.argv[2] || 'demo', only = process.argv[3]?.split(',');
 const steps = {
   login: `await ww(300)`,
   loginerr: `const f=$('#login form');f.host.value='127.0.0.1';f.port.value=1;f.requestSubmit();await ww(2500)`,
-  er: `tok=(await api('connect',{host:'127.0.0.1',port:55432,user:'demo',password:'',db:'${db}',ssl:'prefer'})).token;await load();show('er');await ww(500)`,
+  er: `tok=(await api('connect',{host:'127.0.0.1',port:${process.env.PGPORT_TEST || 55432},user:'okur',password:'okur-parolasi-1',db:'${db}',ssl:'prefer'})).token;await load();show('er');await ww(500)`,
   ersel: `pick(S.tables.find(t=>t.name==='customers')?.oid||hub());await ww(300)`,
   ernear: `$('#choose').click();$('#li button.on').click();await ww(300);$('#ob').click()`,
   imp: `$('#menu').hidden=true;show('imp');await ww(800);$$('#grid tr[data-i]').slice(0,2).forEach(x=>x.click())`,
