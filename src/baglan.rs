@@ -40,8 +40,6 @@ pub fn neden(e: &tokio_postgres::Error) -> Option<String> {
     r.map(|r| r.0.clone())
 }
 
-/// Accept whatever certificate comes: only for the test after an upgrade, where ssh already vouches for the server.
-pub const HERHANGI: &str = "*";
 /// Written down for a server that was met without TLS.
 const TLSSIZ: &str = "-";
 /// The certificate each server showed first, as known_hosts does for ssh. Most servers have one that nobody
@@ -53,11 +51,17 @@ fn taninan() -> HashMap<String, String> {
     gizli::dosya_oku(&sunucular()).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
 }
 
+/// Rounds of the hash behind a SCRAM proof: PostgreSQL's own default. A false server may ask for one round,
+/// to guess the password from the proof thousands of times faster.
+const EN_AZ_TUR: u32 = 4096;
+
 enum Hal {
     /// the server's one letter answer to "do you speak TLS?"
     Cevap,
     /// PostgreSQL messages, until the login is through: head read so far, bytes of the message still to come
     Giris(Vec<u8>, usize),
+    /// the server's part of the password proof, still being read
+    Kanit(Vec<u8>, usize),
     Acik,
 }
 struct Kapi<S> {
@@ -78,6 +82,17 @@ impl<S> Kapi<S> {
                     Some(m) => return Err(Ret(m)),
                     None => self.hal = Hal::Giris(vec![], 0),
                 },
+                Hal::Kanit(m, kalan) => {
+                    m.push(x);
+                    *kalan -= 1;
+                    if *kalan == 0 {
+                        let tur = std::str::from_utf8(m).ok().and_then(|m| m.split(',').find_map(|p| p.strip_prefix("i=")?.parse::<u32>().ok()));
+                        if tur.is_none_or(|t| t < EN_AZ_TUR) {
+                            return Err(Ret(format!("Sunucu parola kanıtını zayıf ayarla istiyor (scram_iterations en az {EN_AZ_TUR} olmalı); böyle bir kanıttan parola kolay bulunur. Gönderilmedi. Ayar yükseltildikten sonra bu kullanıcının parolası da yeniden verilmeli; uygulamanın iki kullanıcısı için İlk kurulum'u yeni parolayla çalıştır.")));
+                        }
+                        self.hal = Hal::Giris(vec![], 0);
+                    }
+                }
                 Hal::Giris(_, kalan) if *kalan > 0 => *kalan -= 1,
                 Hal::Giris(bas, kalan) => {
                     bas.push(x);
@@ -94,6 +109,9 @@ impl<S> Kapi<S> {
                             }
                             3 => return Err(Ret("Sunucu parolayı açık metin istiyor (pg_hba.conf'ta \"password\", LDAP ya da PAM). Parola gönderilmedi. pg_hba.conf'ta scram-sha-256 kullanılmalı.".into())),
                             5 if !self.md5 => return Err(Ret("Sunucu parolayı şifresiz bağlantıda md5 ile istiyor; bu özet kolay kırılır. Parola gönderilmedi. Sunucuda TLS açılmalı ya da kullanıcının parolası SCRAM ile yenilenmeli.".into())),
+                            // SASLContinue
+                            11 if (9..4096).contains(&len) => self.hal = Hal::Kanit(vec![], len - 8),
+                            11 => return Err(Ret("Sunucunun giriş yanıtı bozuk".into())),
                             _ => {
                                 *kalan = len.saturating_sub(8);
                                 bas.clear();
@@ -177,7 +195,7 @@ pub async fn baglan(c: &Conn) -> R<Client> {
     let once = taninan().remove(&ad);
     // the certificate it must show; none for a server not met before or met without TLS
     let bilinen = match c.kabul.as_str() {
-        HERHANGI => None,
+        _ if c.herhangi => None,
         "" => once.clone(),
         k => Some(k.to_string()),
     };
@@ -206,7 +224,8 @@ pub async fn baglan(c: &Conn) -> R<Client> {
 
     // only after a login that worked: a wrong address must not be written down
     let iz = gorulen.lock().unwrap().clone();
-    if once.as_deref() != Some(&iz) {
+    // and what the test after an upgrade let through is for the user to accept, not for us
+    if once.as_deref() != Some(&iz) && !(c.herhangi && once.is_some()) {
         let mut m = taninan();
         m.insert(ad, iz);
         gizli::dosya_yaz(&sunucular(), &serde_json::to_string(&m).map_err(|e| e.to_string())?).map_err(io)?;

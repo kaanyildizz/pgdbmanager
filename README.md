@@ -9,16 +9,16 @@ pgAdmin ve DBeaver'da olmayan ya da zahmetli olan işlere odaklanır:
 - **Bağımlılık**: kayıt seç, silinirse hangi kayıtların etkileneceğini gör. Silmenin engellenip engellenmediği ve her tabloya ne olacağı yazar. FK etkileri, metadata eşleşmeleri ve bağlı dosyalar (`ilgilitablo` / `ilgilitablo_verikodu`) ayrı gösterilir. Kaydın bağlı olduğu üst kayıtlar da zincir boyunca listelenir. Kayıt listesi sayfalanır ve kolona göre sıralanır.
 - **Tablo kataloğu**: tablo ya da kolon adıyla arar.
 - **Veri aktarımı**: CSV / TXT, Excel (.xlsx), Shapefile (ayrı dosyalar ya da .zip), GeoJSON ve KML / KMZ dosyasını yeni ya da var olan tabloya alır. Karakter kodu, ayırıcı, ondalık işareti, tarih sırası ve kolon tipleri dosyadan tahmin edilir. Koordinat sistemi `.prj` dosyasından tanınır, yoksa adaylar verinin düşeceği yerle listelenir; veri istenirse EPSG:4326'ya çevrilir, Z atılır. Var olan tabloda sıra (sequence / identity) geride kalmışsa düzeltilir, aktarımdan sonra en büyük anahtara çekilir. Önce "Kontrol et" hiçbir şey yazmadan dener; "Aktar" tek işlemde yazar, hata olursa hiçbir satır kalmaz.
-- **Sürüm yükseltme**: Debian / Ubuntu üstündeki PostgreSQL'i PostGIS'iyle birlikte daha yeni bir ana sürüme taşır. Sürüm listesi her gün postgresql.org'dan ve sunucunun paket deposundan (apt.postgresql.org) okunur; yalnız şu ankinden yeni ve gerçekten kurulabilen sürümler çıkar. Tam yedek alınıp açılarak denenir, yeni sürüm boş bir porta kurulur, veri taşınır, şema, yetkiler ve her satır iki tarafta karşılaştırılır. Tek bir açıklanamayan fark varsa geçiş yapılmaz. Geçişten sonra adres, port, veritabanları, kullanıcılar ve parolalar aynıdır; eski sürüm silinmez, "Geri dön" ile geri gelir.
-- **Hızlı bul** (Ctrl+K): tablo adını yaz, kayıtlarına, diyagramına ya da katalog satırına git.
-- Her ekran **yazdırılır**, **PDF** ya da **Excel** olarak iner (A4–A0).
+- **Sürüm yükseltme**: Debian / Ubuntu üstündeki PostgreSQL'i PostGIS'iyle birlikte daha yeni bir ana sürüme taşır. Sürüm listesi her gün postgresql.org'dan ve sunucunun paket deposundan (apt.postgresql.org) okunur; yalnız şu ankinden yeni ve gerçekten kurulabilen sürümler çıkar. Tam yedek alınıp açılarak denenir, yeni sürüm boş bir porta kurulur, veri taşınır, şema, yetkiler ve her satır iki tarafta karşılaştırılır. Tek bir açıklanamayan fark varsa geçiş yapılmaz. Geçişten sonra adres, port, veritabanları, kullanıcılar ve parolalar aynıdır; eski sürüm silinmez, "Geri dön" ile geri gelir. Eklentiler sonunda kurulu paketin sürümüne çıkarılır; çalışamayan eski PostGIS fonksiyonları istenirse yeni sunucuya bırakılmaz. İşin sonunda **sürüm yükseltme raporu** PDF olarak alınır: nesne sayıları, her tablonun satırı, sequence'lerin kaldığı yer, eklentiler ve view sonuçları önce / sonra yan yana.
+- **Hızlı bul** (Ctrl+K): tablo adını yaz, o tabloyla yapılabilecek her şey listelensin (diyagram, kayıtlar, katalog, indeksler, veri aktarımı) ve doğrudan oraya git. View, kolon, ekran ve işlem adları da bulunur; Türkçe harf farkı gözetilmez.
+- Liste ve grafik ekranları **yazdırılır**, **PDF** ya da **Excel** olarak iner (A4–A0); diyagram PDF, SVG ve PNG, sürüm yükseltme raporu PDF olur.
 - Tapu (`tk_` ile başlayan) ve Netcad Dashboards tabloları baştan gizlidir; Tablo kataloğunun üstündeki kutularla ayrı ayrı açılır. Netcad Dashboards listesi `src/app.js` içindeki `NDN`'dedir; bir tablo yalnız bu adlardan en az 5'ini barındıran şemadaysa gruba girer.
 
 Ekranların kullanıcı anlatımı: [docs/KULLANIM.md](docs/KULLANIM.md). Exe ile birlikte `OKU.txt` adıyla dağıtılır.
 
 ## İndirme
 
-Hazır paket bu deponun **[`dist`](dist)** klasöründedir: **[dist/pgdbmanager-0.1.0.zip](dist/pgdbmanager-0.1.0.zip)**
+Hazır paket bu deponun **[`dist`](dist)** klasöründedir: **[dist/pgdbmanager-1.0.0.zip](dist/pgdbmanager-1.0.0.zip)**
 
 1. Bağlantıyı açın, sağ üstteki indirme düğmesine (**Download raw file**) basın.
 2. Zip'i bir klasöre açın, `pgdbmanager.exe`'yi çalıştırın. Kurulum ve yönetici izni gerekmez.
@@ -44,7 +44,13 @@ cargo build --release        # dağıtım exe'si: target\release\pgdbmanager.exe
 
 İki sürüm de yönetici izni istemez; uygulama sistemde bir şey değiştirmez. Son bağlantı bilgisi (parola hariç) ve diyagram yerleşimi `%LOCALAPPDATA%\pgdbmanager\ayar.bin` dosyasında, Windows hesabına bağlı şifreyle (DPAPI) durur.
 
-Dağıtım paketi: `target\release\pgdbmanager.exe` + `docs\KULLANIM.md` (adı `OKU.txt`). Yeni sürümde bu iki dosya `pgdbmanager-0.1.0` klasöründe zip'lenir ve `dist\` klasöründeki paketin yerine konur.
+Dağıtım exe'si şu komutla derlenir; yoksa derleyenin Windows kullanıcı adı exe'nin içinde kalır:
+
+```powershell
+cargo build --release --locked --config "target.x86_64-pc-windows-msvc.rustflags=['--remap-path-prefix=$env:USERPROFILE=~']"
+```
+
+Dağıtım paketi: `target\release\pgdbmanager.exe` + `docs\KULLANIM.md` (adı `OKU.txt`). Yeni sürümde bu iki dosya `pgdbmanager-1.0.0` klasöründe zip'lenir ve `dist\` klasöründeki paketin yerine konur.
 
 ## Test
 
@@ -60,11 +66,12 @@ powershell -ExecutionPolicy Bypass -File tests\run.ps1 -Ekran    # ek olarak her
 | `tests/demo.sql`, `tk.sql`, `nd.sql`, `big.sql` | Örnek şema: zincirleme silme, tapu ve Netcad Dashboards tabloları, 250 tablo |
 | `tests/evil.sql` | Tuzaklar: zehirli tablo/kolon adları, kötü cast, operatör, fonksiyon |
 | `tests/yetki.mjs` | Kullanıcılar ve parolalar: yönetici girişinin reddi, ilk kurulum, tablo tablo yazma yetkisi, parolayı açık isteyen sahte sunucu, günlükte ve diskte parola araması |
+| `tests/hazir.mjs` | Testlerin, sayfanın betikleri çalışana kadar beklemesi |
 | `tests/pencere.mjs` | Testlerin parola penceresini bir insan gibi doldurması |
-| `tests/sec.mjs` | SQL injection, XSS, CSP, ağ kilidi; sayfalama, sıralama, üst kayıtlar, önbellek, Excel; gerçek silme ile tahmini karşılaştırır, geri alma betiğini dener |
-| `tests/sec2.mjs` | Salt okur rol, kilitli tablo, yazdırma, filtre, büyük diyagram baskısı |
+| `tests/sec.mjs` | SQL injection, XSS, CSP, ağ kilidi; hızlı bul; sayfalama, sıralama, üst kayıtlar, önbellek, Excel; gerçek silme ile tahmini karşılaştırır, geri alma betiğini dener |
+| `tests/sec2.mjs` | Salt okur rol, kilitli tablo, yazdırma, filtre, büyük diyagram baskısı, sürüm yükseltme raporu |
 | `tests/imp.mjs`, `tests/fx/` | Veri aktarımı: her dosya türü ekrandan aktarılır, tablo psql ile geri okunur. Koordinat dönüşümü, Z, delikli alan, sıra düzeltme, çakışma, salt okur rol, zehirli adlar |
-| `tests/yukselt.sh`, `yukselt.sql` | Sürüm yükseltme betiği. `run.ps1` bunu koşmaz: systemd'li, tek kullanımlık bir Debian / Ubuntu ister. Kendi küçük kümelerini kurar, senaryoları yan yana şeritlerde koşar. `hepsi`: hedefte yapılan her tür değişiklik yakalanır; her adımda hata, her aşamada elektrik kesintisi, öldürülen iş, dolan disk, araya giren sistem güncellemesi, veritabanına tuzak kuran kullanıcı denenir ve sonunda sunucu iş öncesiyle karşılaştırılır. `matris`: her kaynak sürümden her üst sürüme gidiş ve dönüş |
+| `tests/yukselt.sh`, `yukselt.sql` | Sürüm yükseltme betiği. `run.ps1` bunu koşmaz: systemd'li, tek kullanımlık bir Debian / Ubuntu ister. Kendi küçük kümelerini kurar, senaryoları yan yana şeritlerde koşar. `hepsi`: hedefte yapılan her tür değişiklik yakalanır; her adımda hata, her aşamada elektrik kesintisi, öldürülen iş, dolan disk, araya giren sistem güncellemesi, veritabanına tuzak kuran kullanıcı, eskimiş eklenti ve eski PostGIS'ten kalan fonksiyonlar denenir ve sonunda sunucu iş öncesiyle karşılaştırılır. `matris`: her kaynak sürümden her üst sürüme gidiş ve dönüş |
 | `tests/shot.mjs` | Ekran görüntüleri ve örnek PDF'ler |
 
 Her PR'dan önce `tests\run.ps1` geçmeli. GitHub Actions her push'ta biçim, clippy ve derlemeye bakar (arayüz testi orada koşmaz).
@@ -105,9 +112,9 @@ Bu kurallar güvenlik için. Bozan değişiklik birleşmez.
 2. **Elle SQL girişi yok.** Ekrandan yalnız tablo OID'si, kolon adı ve değer gelir. Değerler parametre olarak bağlanır, adlar `quote_ident` ile yazılır. Aktarımda dosya satırları `COPY` ile veri olarak gider; tip adı sabit listeden seçilir.
 3. **CSP.** `main.rs`, `app.js`, `import.js`, `yetki.js`, `aktar.js` ve `yukselt.js` içeriğini sayfaya tek bir nonce ile ekler. Satır içi olay (`onclick="…"`) yazılmaz, resim yalnız `data:` olur, dışarıya istek çıkmaz.
 4. **Port yok.** Uygulama dinleyen soket açmaz.
-5. **Yükseltme eskiyi bozmaz.** Eski kümenin veri dizini silinmez, taşınmaz, üzerine yazılmaz; `pg_upgrade --link` / `--swap` kullanılmaz. Yedek açılıp denenmeden kurulum başlamaz. Açıklanamayan tek fark geçişi durdurur ve bunu geçmenin yolu yoktur. Hata nerede olursa olsun sunucu kendiliğinden işlem öncesindeki hâline döner; yeni bir adım ekleyen, `tests/yukselt.sh` içindeki adım listesine de ekler. Parola günlüğe ve komut satırına yazılmaz.
+5. **Yükseltme eskiyi bozmaz.** Eski kümenin veri dizini silinmez, taşınmaz, üzerine yazılmaz; `pg_upgrade --link` / `--swap` kullanılmaz. Yedek açılıp denenmeden kurulum başlamaz. Açıklanamayan tek fark geçişi durdurur ve bunu geçmenin yolu yoktur. Eklenti güncellemesi geri alınamadığı için en sonda, eklenti dışında tek fark bırakmayacak biçimde yapılır. Yönetici olmayan birinin yazdığı fonksiyon hiçbir adımda yönetici yetkisiyle çalıştırılmaz (`GUVENLI`). Hata nerede olursa olsun sunucu kendiliğinden işlem öncesindeki hâline döner; yeni bir adım ekleyen, `tests/yukselt.sh` içindeki adım listesine de ekler. Parola günlüğe ve komut satırına yazılmaz.
 6. Tapu ve Netcad Dashboards tabloları ekranda gizli olsa da bağımlılık hesabına girer.
-7. **`postgres` günlük kullanıma girmez.** Yönetici girişi yalnız `src/yetki.rs`'te, ilk kurulum ve tablo yetkisi için alınır; kendi bağlantısında sabit komutlar çalışır, bağlantı kapanır. Yönetici ve Linux parolası yalnız `src/sor.rs` penceresinde yazılır, sayfadan geçmez (WebView2 kopyasını tutar). Parola `Gizli` tipinde taşınır; dosyaya, günlüğe, hata metnine ve komut satırına girmez. Yeni bir uç yönetici yetkisi istemez.
+7. **`postgres` günlük kullanıma girmez.** Yönetici girişi yalnız `src/yetki.rs`'te, ilk kurulum ve tablo yetkisi için alınır; kendi bağlantısında sabit komutlar çalışır, bağlantı kapanır. Kısıtlı kullanıcılara hazır geniş rol (`pg_read_all_data` gibi) verilmez; parola özetlerini okuyabilen giriş reddedilir. Yönetici ve Linux parolası yalnız `src/sor.rs` penceresinde yazılır, sayfadan geçmez (WebView2 kopyasını tutar). Parola `Gizli` tipinde taşınır; dosyaya, günlüğe, hata metnine ve komut satırına girmez. Yeni bir uç yönetici yetkisi istemez.
 8. **Metadata kurumundur.** Hiçbir yere gönderilmez, diskte şifreli durur; gerçek kurum dosyası, tablo ya da kolon adı teste ve depoya konmaz.
 
 ## Birlikte çalışma
@@ -123,4 +130,4 @@ git push -u origin ozellik/kisa-ad           # GitHub'da PR aç, öbür kişi ba
 - `main` dalına doğrudan push yerine PR açın. PR birleşince dalı silin.
 - Çakışmada: `git pull --rebase origin main`, çakışan dosyayı düzelt, `git add`, `git rebase --continue`.
 - `cargo fmt` çalıştırmadan commit atmayın (CI bakar).
-- `target/`, `dist/` ve test çıktıları depoya girmez (`.gitignore`).
+- `target/` ve test çıktıları depoya girmez (`.gitignore`); `dist/` klasörüne yalnız paketin zip'i konur.

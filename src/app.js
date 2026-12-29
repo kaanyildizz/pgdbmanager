@@ -12,8 +12,8 @@ const TABS={er:['Diyagram','Tabloya tıkla, sürükle, tekerlekle yaklaş.','M4 
   yukselt:['Sürüm yükseltme','PostgreSQL ve PostGIS\'i aynı sunucuda yeni sürüme taşı. Yedek, birebir doğrulama ve geri dönüş dahil.','M12 20V9M7 13l5-5 5 5M5 4h14']};
 const MENU=[['Veritabanı yapısı','dict','er','idx','dash'],['Kayıt analizi','imp'],['Veri','aktar'],['Sunucu','yukselt']],LISTED=['er','imp'];
 // Kept on this computer in ayar.json (the window keeps no browser storage): last connections, diagram layouts, metadata links.
-let MEM={},memT=0;
-const memSave=()=>{clearTimeout(memT);memT=setTimeout(()=>fetch('/api/mem',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(MEM)}).catch(()=>{}),300)};
+let MEM={},memT=0,BILGI={};
+const memSave=()=>{clearTimeout(memT);memT=setTimeout(()=>fetch('/api/mem',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(MEM)}).then(r=>r.ok||r.json().then(e=>msg(e.error,1)),()=>{}),300)};
 let tok=sessionStorage.tok||'',S,T,VW={},tab='dict',sel=0,guess=null,busy=0,paper='A4',DS=null;
 let er={schema:'',focus:0,hops:1,full:false,v:false,pos:{},vb:null};
 const erMem=new Map;// dragged layout per view of the whole schema, this session only
@@ -26,11 +26,15 @@ function newIm(table = 0) {
 let im = newIm();
 const OPS=[['=','eşit'],['<>','eşit değil'],['>','büyük'],['>=','büyük eşit'],['<','küçük'],['<=','küçük eşit'],['has','içerir'],['null','boş'],['notnull','dolu']];
 const keyText=(pk,k)=>pk.length?pk.map((c,i)=>`${c} = ${k[i]}`).join(', '):`satır ${k[1]}`;
+// letters as somebody types them: YAPI, yapı and yapi are the same word
+const FOLD=new Map,fold=s=>{let v=FOLD.get(s);if(v===undefined)FOLD.set(s,v=String(s).toLocaleLowerCase('tr').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/ı/g,'i'));return v};
 const cut=(s,n)=>s.length>n?s.slice(0,n-1)+'…':s;
 const q=t=>t?`<span class="q" tabindex="0" data-tip="${esc(t)}">?</span>`:'';
 
 function msg(t,err){const m=$('#msg');m.textContent=t;m.className=err?'err':'';m.hidden=!t;clearTimeout(msg.t);if(t)msg.t=setTimeout(()=>m.hidden=true,Math.max(err?9000:3000,t.length*70))}
-const why=m=>{const w=WRITE.find(([r])=>r.test(m));return w?w[1](m.match(w[0])):why0(m)};
+// a table the reading user got no right on: made later by somebody setup did not know
+const OKUNMAZ=/permission denied for (?:table|view|materialized view|foreign table|relation|sequence|schema) "?([^"\s]+)|(\S+) (?:tablosuna|görünümüne|şemasına|nesnesine) erişim engellendi/i;
+const why=(m,yol='')=>{const o=!/^(imp|yetki)\//.test(yol)&&m.match(OKUNMAZ);if(o)return`"${o[1]||o[2]}" okunamıyor: bu kullanıcıya okuma yetkisi verilmemiş, ${MEM.conn?.user===OKUYAN?'tablo sonradan açılmış olabilir. Hızlı bul\'a "ilk kurulum" yazıp kurulumu yeniden çalıştır':'yöneticiden iste ya da '+OKUYAN+' ile gir'}.`;const w=WRITE.find(([r])=>r.test(m));return w?w[1](m.match(w[0])):why0(m)};
 // what a refused write says, in words
 const WRITE=[[/duplicate key value violates unique constraint "([^"]+)"/i,m=>`Aynı anahtar değeri tabloda zaten var (${m[1]}). Hiçbir satır yazılmadı.`],[/null value in column "([^"]+)".*violates not-null/i,m=>`"${m[1]}" kolonu boş olamaz. Hiçbir satır yazılmadı.`],
   [/violates foreign key constraint "([^"]+)"/i,m=>`Bağlı olduğu kayıt yok (${m[1]}). Hiçbir satır yazılmadı.`],[/violates check constraint "([^"]+)"/i,m=>`Tablonun kuralına uymayan değer var (${m[1]}). Hiçbir satır yazılmadı.`],
@@ -40,18 +44,21 @@ const why0=m=>[[/password authentication failed|parola doğrulaması/i,'Kullanı
 async function api(p,b={},raw){
   document.body.style.cursor=++busy?'progress':'';
   try{const r=await fetch('/api/'+p,{method:'POST',headers:{'content-type':'application/json','x-token':tok},body:JSON.stringify(b)});
-    if(!r.ok){let e=await r.text();try{e=JSON.parse(e).error}catch{}throw Error(why(String(e||r.status)))}
+    if(!r.ok){let e=await r.text();try{e=JSON.parse(e).error}catch{}throw Error(why(String(e||r.status),p))}
     return raw?r.blob():r.json()
   }finally{if(!--busy)document.body.style.cursor=''}}
 
 const run=f=>async(...a)=>{try{await f(...a)}catch(e){msg(e.message,1)}};
 async function save(content,name){
+  let file;
   try{
-    const file=await window.showSaveFilePicker({suggestedName:name});
+    file=await window.showSaveFilePicker({suggestedName:name});
     const blob=typeof content==='function'?await content():content;
     const stream=await file.createWritable();
     await stream.write(blob);await stream.close();
-  }catch(e){if(e.name!=='AbortError')msg('Dosya kaydedilemedi: '+e.message,1)}
+  }catch(e){if(!file&&e.name==='AbortError')return;
+    try{if(file&&!(await file.getFile()).size)await file.remove()}catch{}// the window that asks for the name makes an empty file
+    msg('Dosya kaydedilemedi: '+e.message,1)}
 }
 const tn=o=>{const t=T[o]||VW[o];return t?(t.schema==='public'?'':t.schema+'.')+t.name:'#'+o};
 const opts=(a,v)=>a.map(([k,l])=>`<option value="${esc(k)}"${k==v?' selected':''}>${esc(l)}</option>`).join('');
@@ -79,12 +86,13 @@ function login(){
   <label>Veritabanı<input name="db" required value="${esc(l.db)}"></label><label>Kullanıcı<input name="user" required value="${esc(l.user)}"></label>
   <label>Parola<input name="password" type="password" autocomplete="off"></label>
   <p class="err" role="alert" hidden></p><button class="go">Bağlan</button><p class="ilk">Kullanıcı henüz yok mu? <button type="button" class="txt" id="ilk">İlk kurulum</button></p>${rec.length>1?`<div class="recent"><span>Son bağlantılar</span>${rec.map((r,i)=>`<button type="button" data-r="${i}" title="${esc(r.user+'@'+r.host+':'+r.port+' / '+r.db)}">${esc(r.db)}<small>${esc(r.user)}@${esc(r.host)}${r.port==5432?'':':'+esc(r.port)}</small></button>`).join('')}</div>`:''}</form>`;
+  $('#login form').insertAdjacentHTML('beforeend',`<p class="dim small surum">pgdbmanager ${esc(BILGI.surum||'')}</p>`);
   const f=$('#login form'),b=$('#login .go'),er=$('#login .err');f.password.focus();
   f.onclick=e=>{const r=rec[e.target.closest('[data-r]')?.dataset.r];if(r){for(const k of['host','port','db','user'])f[k].value=r[k];l.ssl=r.ssl||'prefer';f.password.value='';f.password.focus()}};
   let kabul='',yazi='Bağlan';
   f.oninput=()=>{kabul='';b.textContent=yazi='Bağlan'};
   $('#ilk').onclick=async()=>{const r=await kurulumBox({host:f.host.value,port:f.port.value,db:f.db.value,ssl:l.ssl});if(r){f.user.value=OKUYAN;f.password.value=r.okuyan;er.hidden=true;(r.okuyan?b:f.password).focus()}};
-  f.onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(f));d.port=+d.port;d.ssl=l.ssl||'prefer';d.kabul=kabul;b.disabled=true;b.textContent='Bağlanıyor…';er.hidden=true;
+  f.onsubmit=async e=>{e.preventDefault();if(/^\s*postgres\s*$/i.test(f.user.value)){f.password.value='';f.user.value=OKUYAN;er.textContent='postgres ile girilmez; parolası gönderilmedi. '+OKUYAN+' ile gir. Henüz yoksa aşağıdaki "İlk kurulum" ile oluştur.';er.hidden=false;return}const d=Object.fromEntries(new FormData(f));d.port=+d.port;d.ssl=l.ssl||'prefer';d.kabul=kabul;b.disabled=true;b.textContent='Bağlanıyor…';er.hidden=true;
     try{tok=sessionStorage.tok=(await api('connect',d)).token;delete d.password;delete d.kabul;MEM.conn=d;MEM.recent=[d,...rec.filter(r=>[r.host,r.port,r.user,r.db].join('|')!==[d.host,d.port,d.user,d.db].join('|'))].slice(0,6);memSave();await load();ykGirdi()}
     catch(x){er.textContent=x.message;er.hidden=false;kabul=yeniIz(x.message);yazi=kabul?IZ_KABUL:'Bağlan';if(/yönetici yetkisi taşıyor|tabloya yazabiliyor/.test(x.message)){f.user.value=OKUYAN;f.password.value=''}}finally{b.disabled=false;b.textContent=yazi}};
   ykGiris()}
@@ -184,6 +192,7 @@ function bindMetadata(){
   };
   if($('#meta-clear'))$('#meta-clear').onclick=()=>{metadata={links:[],file:'',skipped:0};again();msg('Metadata kaldırıldı')};
 }
+const indexTable=a=>`<table><thead><tr><th>Tablo</th><th>Kolon</th><th>Tür</th><th>İndeks</th><th>İlişkili tablo ve kolonlar</th></tr></thead><tbody>${a.map(([table,col,type,status,other])=>`<tr><td>${esc(table)}</td><td>${esc(col)}</td><td>${type}</td><td><span class="tag ${status==='Var'?'okb':'update'}">${status}</span></td><td>${esc(other).replace(/\n/g,'<br>')}</td></tr>`).join('')}</tbody></table>`;
 let IXR=null;// index rows as filtered on screen, for Excel
 function indexView(){
   const byTable=new Map(),rows=[];
@@ -209,10 +218,10 @@ function indexView(){
   $('#main').innerHTML=`<div class="bar"><input id="ixq" type="search" placeholder="Tablo veya kolon" aria-label="Tablo veya kolon"><select id="ixstate" aria-label="İndeks durumu">${opts([['','Tüm durumlar'],['Var','İndeks var'],['Yok','İndeks yok']],'')}</select><select id="ixtype" aria-label="İndeks türü">${opts([['','Tüm türler'],['B-tree','B-tree'],['Hash','Hash'],['GIST','GIST']],'')}</select><span class="sp"></span>${metadataControls()}</div><div id="doc" class="card lst-card"></div>`;
   let page=0;const size=200;// a big database has thousands of these: one page at a time
   function render(){
-    const query=$('#ixq').value.trim().toLowerCase(),status=$('#ixstate').value,type=$('#ixtype').value;
-    const match=rows.filter(r=>(!type||type===r[2])&&(!status||status===r[3])&&[r[0],r[1],r[4]].some(v=>v.toLowerCase().includes(query)));
+    const query=fold($('#ixq').value.trim()),status=$('#ixstate').value,type=$('#ixtype').value;
+    const match=rows.filter(r=>(!type||type===r[2])&&(!status||status===r[3])&&[r[0],r[1],r[4]].some(v=>fold(v).includes(query)));
     const miss=match.filter(r=>r[3]==='Yok').length;IXR=match;page=Math.min(page,Math.max(0,Math.ceil(match.length/size)-1));const from=page*size,part=match.slice(from,from+size);
-    $('#doc').innerHTML=match.length?`<p class="ix-sum">${nf(match.length)} kolon grubu · ${miss?`<b>${nf(miss)} tanesinde indeks yok</b>`:'hepsinde indeks var'}</p><div class="lst"><table><thead><tr><th>Tablo</th><th>Kolon</th><th>Tür</th><th>İndeks</th><th>İlişkili tablo ve kolonlar</th></tr></thead><tbody>${part.map(([table,col,type,status,other])=>`<tr><td>${esc(table)}</td><td>${esc(col)}</td><td>${type}</td><td><span class="tag ${status==='Var'?'okb':'update'}">${status}</span></td><td>${esc(other).replace(/\n/g,'<br>')}</td></tr>`).join('')}</tbody></table></div>${match.length>size?`<div class="catalog-foot"><span>${nf(from+1)}–${nf(from+part.length)} / ${nf(match.length)} kolon grubu</span><button data-ixp="-1" ${from?'':'disabled'}>‹ Önceki</button><button data-ixp="1" ${from+size<match.length?'':'disabled'}>Sonraki ›</button></div>`:''}`:'<div class="none">Filtreye uyan indeks kaydı yok.</div>';
+    $('#doc').innerHTML=match.length?`<p class="ix-sum">${nf(match.length)} kolon grubu · ${miss?`<b>${nf(miss)} tanesinde indeks yok</b>`:'hepsinde indeks var'}</p><div class="lst">${indexTable(part)}</div>${match.length>size?`<div class="catalog-foot"><span>${nf(from+1)}–${nf(from+part.length)} / ${nf(match.length)} kolon grubu</span><button data-ixp="-1" ${from?'':'disabled'}>‹ Önceki</button><button data-ixp="1" ${from+size<match.length?'':'disabled'}>Sonraki ›</button></div>`:''}`:'<div class="none">Filtreye uyan indeks kaydı yok.</div>';
   }
   $('#ixq').oninput=$('#ixstate').onchange=$('#ixtype').onchange=()=>{page=0;render()};
   $('#doc').onclick=e=>{const b=e.target.closest('[data-ixp]');if(b){page+=+b.dataset.ixp;render();$('#doc .lst')?.scrollTo(0,0)}};
@@ -252,9 +261,9 @@ function closeChooser(){$('#list').hidden=true;$('#choose').setAttribute('aria-e
 $('#choose').onclick=()=>{if(!$('#list').hidden){closeChooser();return}$('#list').hidden=false;$('#choose').setAttribute('aria-expanded','true');$('#lq').value='';list();$('#lq').focus()};
 document.addEventListener('pointerdown',e=>{if(!e.target.closest('#chooser'))closeChooser();const options=document.querySelector('.er-options[open]');if(options&&!options.contains(e.target))options.open=false});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#list').hidden){closeChooser();$('#choose').focus()}});
-function list(){chooserLabel();const s=$('#lq').value.trim().toLowerCase(),cap=300,ts=VT().filter(t=>tab!=='er'||!er.schema||t.schema===er.schema).map(t=>[t,tn(t.oid)]).filter(x=>x[1].toLowerCase().includes(s));
+function list(){chooserLabel();const s=fold($('#lq').value.trim()),cap=300,ts=VT().filter(t=>tab!=='er'||!er.schema||t.schema===er.schema).map(t=>[t,tn(t.oid)]).filter(x=>fold(x[1]).includes(s));
   const at=ts.findIndex(x=>x[0].oid===sel);if(at>=cap)ts.unshift(ts.splice(at,1)[0]);// the chosen one stays in sight
-  $('#li').innerHTML=(tab==='er'&&!s?'<button data-o="0">Tüm tablolar</button>':'')+(ts.slice(0,cap).map(([t,n])=>`<button data-o="${t.oid}" class="${t.oid===sel?'on':''}" title="${esc(n)}"><span>${esc(n)}</span><small>${t.rows==null?'':nf(t.rows)}</small></button>`).join('')||'<p class="dim" style="padding:8px">Tablo yok</p>')+(ts.length>cap?`<p class="dim" style="padding:8px">${nf(ts.length-cap)} tablo daha var. Adını yazarak daralt.</p>`:'');
+  $('#li').innerHTML=(tab==='er'&&!s?'<button data-o="0">Tüm tablolar</button>':'')+(ts.slice(0,cap).map(([t,n])=>`<button data-o="${esc(t.oid)}" class="${t.oid===sel?'on':''}" title="${esc(n)}"><span>${esc(n)}</span><small>${t.rows==null?'':nf(t.rows)}</small></button>`).join('')||'<p class="dim" style="padding:8px">Tablo yok</p>')+(ts.length>cap?`<p class="dim" style="padding:8px">${nf(ts.length-cap)} tablo daha var. Adını yazarak daralt.</p>`:'');
   $('#li .on')?.scrollIntoView({block:'nearest'})}
 function pick(o){sel=+o;if(tab==='imp')im.res=null;er.vb=null;if(er.hops!==99)er.pos={};show(tab)}
 
@@ -343,7 +352,7 @@ function erSvg(M,viewport=null,detail=true,plain=false){
   let s=detail?L.map((edge,i)=>shown(edge)?`<g data-edge="${i}">${edgeSvg(N,edge,r)}</g>`:'').join(''):
     L.map(edge=>shown(edge)?`<path d="M${N[edge.c].x+W/2} ${N[edge.c].y+HH/2}L${N[edge.p].x+W/2} ${N[edge.p].y+HH/2}" stroke="${edge.act==='meta'?'#7795bc':'#b3c5c9'}" stroke-width="2" fill="none"/>`:'').join('');
   for(const o of visible){const n=N[o],t=T[o]||VW[o];
-    s+=`<g class="t" data-o="${o}" transform="translate(${n.x} ${n.y})"><title>${esc(tn(o))}${t.comment?' — '+esc(t.comment):''}</title><rect width="${W}" height="${detail?n.h:HH}" rx="4" fill="#fff" stroke="#a9b4bf"/><rect width="${W}" height="${HH}" rx="4" fill="${head(o)}"/><text class="tn" x="8" y="17">${esc(cut(tn(o),24))}</text>${detail?`<text class="tn" x="${W-8}" y="17" text-anchor="end" style="font-weight:400;font-size:11px">${n.v?(t.mat?'MW':'View'):t.rows==null?'':nf(t.rows)}</text>`:''}`+
+    s+=`<g class="t" data-o="${esc(o)}" transform="translate(${n.x} ${n.y})"><title>${esc(tn(o))}${t.comment?' — '+esc(t.comment):''}</title><rect width="${W}" height="${detail?n.h:HH}" rx="4" fill="#fff" stroke="#a9b4bf"/><rect width="${W}" height="${HH}" rx="4" fill="${head(o)}"/><text class="tn" x="8" y="17">${esc(cut(tn(o),24))}</text>${detail?`<text class="tn" x="${W-8}" y="17" text-anchor="end" style="font-weight:400;font-size:11px">${n.v?(t.mat?'MW':'View'):t.rows==null?'':nf(t.rows)}</text>`:''}`+
     (detail?n.cols.map((c,i)=>`<text x="8" y="${HH+i*RH+15}"${c.pk?' style="font-weight:600"':''}>${c.pk?'◆ ':''}${esc(cut(c.n,20))}</text><text class="ty" x="${W-8}" y="${HH+i*RH+15}" text-anchor="end">${esc(cut(c.t.replace('character varying','varchar').replace('timestamp with time zone','timestamptz').replace('timestamp without time zone','timestamp'),13))}${c.nn?'':'?'}</text>`).join(''):'')+'</g>'}
   return s}
 function bounds(N){const v=Object.values(N);if(!v.length)return[0,0,100,100];const x=Math.min(...v.map(n=>n.x))-60,y=Math.min(...v.map(n=>n.y))-20;
@@ -361,7 +370,7 @@ function erView(){
   if($('#esc'))$('#esc').onchange=e=>{sel=0;er={...er,schema:e.target.value,hops:99,pos:{},vb:null};show('er')};
   // whole-schema view: keep what was dragged while the app is open
   const k=erKey();if(k){if(erMem.has(k))er.pos=erMem.get(k);else erMem.set(k,er.pos)}
-  M=erModel();draw();
+  M=erModel();if(!Object.keys(M.N).length)$('#erbox').insertAdjacentHTML('beforeend','<div class="none er-bos">Bu seçimde gösterilecek tablo yok.</div>');draw();
   const v=$('#er');let d;const pt=e=>new DOMPoint(e.clientX,e.clientY).matrixTransform(v.getScreenCTM().inverse());
   const zoom=(k,x,y)=>{const b=er.vb;er.vb=[x-(x-b[0])*k,y-(y-b[1])*k,b[2]*k,b[3]*k];v.setAttribute('viewBox',er.vb.join(' '));scheduleErRender()};
   $('#zoom').onclick=e=>{const z=e.target.dataset.z;if(z==='0'){er.vb=null;draw()}else if(z==='r'){er.pos={};if(erKey()){erMem.set(erKey(),er.pos);keepLayout()}er.vb=null;M=erModel();draw()}else if(z){const b=er.vb;zoom(+z,b[0]+b[2]/2,b[1]+b[3]/2)}};
@@ -510,7 +519,7 @@ async function metadataHits(me){
       for(let i=0;i<vals.length;i+=500)jobs.push({to,target,vals:vals.slice(i,i+500)});
     }
   }
-  const hits=new Map();let next=0;
+  const hits=new Map(),bad=new Map;let next=0;
   const take=(job,found)=>{
     if(!found.rows.length)return;
     const key=job.to+'|'+job.target.join(',');
@@ -526,12 +535,12 @@ async function metadataHits(me){
       catch(e){
         // A value that does not fit the other column's type (text against a number) fails the whole set:
         // ask one by one, skip the misfits. Any other failure (lock, no right to read) would only repeat.
-        if(e.message!=='Değer kolon tipine uymuyor')continue;
-        for(const values of job.vals){if(im!==me)break;try{take(job,await api('rows',{table:job.to,among:{cols:job.target,vals:[values]}}))}catch{}}
+        const uymaz=x=>x.message==='Değer kolon tipine uymuyor';if(!uymaz(e)){bad.set(job.to,e.message);continue}
+        for(const values of job.vals){if(im!==me)break;try{take(job,await api('rows',{table:job.to,among:{cols:job.target,vals:[values]}}))}catch(x){if(!uymaz(x)){bad.set(job.to,x.message);break}}}
       }
     }
   }));
-  return [...hits.values()].map(({seen,...hit})=>hit);
+  return [...hits.values()].map(({seen,...hit})=>hit).concat([...bad].map(([to,error])=>({to,error,rows:[]})));
 }
 const impact = run(async (selection, label) => {
   const current=im,id=++current.impactId;current.loading=true;if(tab==='imp')impView();
@@ -551,31 +560,34 @@ function verdictHtml(r){
   if(r.verdict==='blocked'){const b=of('block');return`<div class="verdict delete">Silinemez<small>${esc(names(b))} silmeyi engelliyor (${nf(cnt(b))} kayıt). Silmek için önce ${nf(r.manual)} kayıt elle silinmeli.</small></div>`}
   if(r.verdict==='unknown')return'<div class="verdict update">Tam hesaplanamadı<small>Çok sayıda bağ var, sonuç eksik olabilir. Seçimi daraltıp yeniden dene.</small></div>';
   return`<div class="verdict okb">Silinebilir<small>${r.deleted?`${nf(r.deleted)} kayıt birlikte silinir`:'Başka kayıt silinmez'}${r.updated?`, ${nf(r.updated)} kayıtta bağ kopar (değeri boşalır)`:''}.</small></div>`}
+// what is found in tables of a group that is switched off: n rows that the delete touches, g the groups
+function impHidden(r){const h=[...r.edges,...(r.metadata||[]),...(r.files?.hits||[])].filter(e=>!e.error&&!vis(e.to)),up=(r.parents?.edges||[]).filter(e=>!vis(e.to));
+  return{n:h.reduce((a,e)=>a+(e.count??e.rows?.length??0),0),g:[...new Set([...h,...up].map(e=>HID[e.to]).filter(Boolean))]}}
 function impHtml(r){
   if(!r.selected)return'<p>Seçime uyan kayıt yok</p>';
-  const visible=r.edges.filter(e=>vis(e.to)),hidden=r.edges.filter(e=>!vis(e.to));
+  const visible=r.edges.filter(e=>vis(e.to)),hidden=impHidden(r),nerr=e=>`<p class="impact-trigger"><b>${esc(tn(e.to))}</b>: ${esc(why(e.error))}</p>`;
   const item=(name,count,cols,rows,more,tag='',note='')=>`<details class="impact-item"><summary><span><b>${esc(name)}</b>${tag}<small>${nf(count)} kayıt${note}</small></span><span class="impact-arrow" aria-hidden="true"></span></summary><div class="scroll">${tbl(cols,rows)}${more?`<p class="dim pad">İlk ${rows.length} kayıt gösteriliyor</p>`:''}</div></details>`;
   const fk=[...visible].sort((a,b)=>STO.indexOf(a.status)-STO.indexOf(b.status)||tn(a.to).localeCompare(tn(b.to),'tr')).map(e=>{const s=ST[e.status]||['off',e.status];
     return item(tn(e.to),e.count,e.cols,e.rows,e.count>e.rows.length,` <span class="tag ${s[0]}">${s[1]}</span>`,e.from!==r.root?` · ${esc(tn(e.from))} kaydı üzerinden`:'')}).join('');
-  const meta=(r.metadata||[]).map(e=>item(tn(e.to),e.rows.length,e.cols,e.rows,e.more,'',' eşleşir')).join('');
-  const fl=r.files||{},fh=(fl.hits||[]).filter(e=>e.error||vis(e.to)),files=fh.map(e=>e.error?`<p class="impact-trigger"><b>${esc(tn(e.to))}</b>: ${esc(why(e.error))}</p>`:item(tn(e.to),e.count,e.cols,e.rows,e.count>e.rows.length,'',' eşleşir')).join('')+(fl.error?`<p class="impact-trigger">${esc(fl.error)}</p>`:fl.skip?`<p class="dim">${esc(fl.skip)}</p>`:'');
+  const mt=(r.metadata||[]).filter(e=>e.error||vis(e.to)),meta=mt.map(e=>e.error?nerr(e):item(tn(e.to),e.rows.length,e.cols,e.rows,e.more,'',' eşleşir')).join('');
+  const fl=r.files||{},fh=(fl.hits||[]).filter(e=>e.error||vis(e.to)),files=fh.map(e=>e.error?nerr(e):item(tn(e.to),e.count,e.cols,e.rows,e.count>e.rows.length,'',' eşleşir')).join('')+(fl.error?`<p class="impact-trigger">${esc(fl.error)}</p>`:fl.skip?`<p class="dim">${esc(fl.skip)}</p>`:'');
   const up=r.parents||{},ue=(up.edges||[]).filter(e=>vis(e.to)),uerr=(up.errors||[]).filter(e=>vis(e.to));
   const parents=ue.map(e=>item(tn(e.to),e.count,e.cols,e.rows,e.count>e.rows.length,` <span class="tag off">${e.level===1?'Doğrudan':`${e.level}. basamak`}</span>`,` · ${esc(e.on.join(', '))} ile${e.level>1?` · ${esc(tn(e.from))} kaydının üstü`:''}`)).join('')
-    +uerr.map(e=>`<p class="impact-trigger"><b>${esc(tn(e.to))}</b>: ${esc(why(e.error))}</p>`).join('')
+    +uerr.map(nerr).join('')
     +(up.error?`<p class="impact-trigger">${esc(why(up.error))}</p>`:'')+(up.truncated?'<p class="dim">Daha üstte kayıt olabilir; liste kısaltıldı. Seçimi daraltıp yeniden dene.</p>':'');
-  return`<div class="impact-head"><div><h2>${esc(tn(r.root))}</h2><p class="dim">${esc(cut(im.label,300))} · ${nf(r.selected)} seçili kayıt</p></div><span class="impact-total">${nf(visible.reduce((a,e)=>a+e.count,0)+(r.metadata||[]).reduce((a,e)=>a+e.rows.length,0)+fh.reduce((a,e)=>a+(e.count||0),0))} etkilenen kayıt</span></div>
+  return`<div class="impact-head"><div><h2>${esc(tn(r.root))}</h2><p class="dim">${esc(cut(im.label,300))} · ${nf(r.selected)} seçili kayıt</p></div><span class="impact-total">${nf(visible.reduce((a,e)=>a+e.count,0)+mt.reduce((a,e)=>a+e.rows.length,0)+fh.reduce((a,e)=>a+(e.count||0),0)+hidden.n)} etkilenen kayıt</span></div>
   ${verdictHtml(r)}${r.truncated&&r.verdict!=='unknown'?'<p class="dim">Çok sayıda bağlantı bulundu; sonuçların bir bölümü gösteriliyor.</p>':''}
   ${fk?`<h3>Etkilenen kayıtlar</h3><div class="impact-list">${fk}</div>`:''}
   ${meta?`<h3>Metadata ilişkileri</h3><div class="impact-list">${meta}</div>`:''}
   ${files?`<h3>Bağlı dosyalar ${q('ilgilitablo bu tablonun adı (yapi ya da YAPI), ilgilitablo_verikodu seçili kaydın anahtarı olan kayıtlar.')}</h3><div class="impact-list">${files}</div>`:''}
-  ${!fk&&!meta&&!files&&!parents&&!hidden.length?'<div class="impact-empty">İlişkili kayıt bulunamadı</div>':''}
+  ${!fk&&!meta&&!files&&!parents&&!hidden.g.length?'<div class="impact-empty">İlişkili kayıt bulunamadı</div>':''}
   ${parents?`<h3>Bağlı olduğu kayıtlar ${q('Seçili kaydın FK ile bağlı olduğu üst kayıtlar ve onların üstleri. Silme bunlara dokunmaz; kaydın nereye ait olduğunu gösterir.')}</h3><div class="impact-list">${parents}</div>`:''}
-  ${hidden.length?(g=>`<p class="dim">Gizlenen tablolarda (${g.map(x=>GRP[x]).join(', ')}) da eşleşen kayıtlar var. <button class="txt noprint" id="shw" data-g="${g.join(' ')}">Göster</button></p>`)([...new Set(hidden.map(e=>HID[e.to]).filter(Boolean))]):''}
+  ${hidden.g.length?`<p class="dim">Gizlenen tablolarda (${hidden.g.map(x=>GRP[x]).join(', ')}) ${hidden.n?`eşleşen ${nf(hidden.n)} kayıt daha`:'bağlı olduğu kayıtlar'} var. <button class="txt noprint" id="shw" data-g="${hidden.g.join(' ')}">Göster</button></p>`:''}
   ${r.triggers.length?`<p class="impact-trigger"><span class="tag update">Trigger</span> ${r.triggers.map(esc).join('; ')} ${q('Silme sırasında çalışır. Yaptığı iş bu hesaba girmez.')}</p>`:''}`}
 
 /* ---- dashboard: counters and sizes as charts ---- */
 const SER=['#257de0','#f47230','#00b894'];// categorical, in this order; checked for colour blindness
-const B=n=>{if(n==null)return'?';const u=['B','kB','MB','GB','TB'];let i=0;while(n>=1024&&i<4){n/=1024;i++}return(i?n.toLocaleString('tr-TR',{maximumFractionDigits:n<10?1:0}):n)+' '+u[i]};
+const B=n=>{if(n==null)return'?';n=Number(n);const u=['B','kB','MB','GB','TB'];let i=0;while(n>=1024&&i<4){n/=1024;i++}return(i?n.toLocaleString('tr-TR',{maximumFractionDigits:n<10?1:0}):n)+' '+u[i]};
 const P=v=>'%'+v.toLocaleString('tr-TR',{maximumFractionDigits:1}),pct=(a,b)=>b?100*a/b:0;
 const keysLeg=k=>k.length>1?`<div class="legend">${k.map((n,i)=>`<span><svg width="12" height="12" aria-hidden="true"><rect width="12" height="12" rx="3" fill="${SER[i]}"/></svg>${n}</span>`).join('')}</div>`:'';
 // horizontal bars, parts stacked; total written at the end (the light colours need the text)
@@ -583,7 +595,7 @@ function hbar(rows,keys,fmt,tot=r=>fmt(r.v.reduce((a,b)=>a+b,0))){
   if(!rows.length)return'<p class="dim">Veri yok</p>';
   const W=560,LW=180,RH=24,ends=rows.map(tot),max=Math.max(...rows.map(r=>r.v.reduce((a,b)=>a+b,0)),1e-9),sc=(W-LW-12-Math.max(...ends.map(e=>e.length))*7)/max;let y=0,s='';
   for(const[j,r]of rows.entries()){let x=LW;
-    s+=`<g${T[r.o]?` class="lk" data-o="${r.o}"`:''}><text x="${LW-8}" y="${y+16}" text-anchor="end">${esc(cut(r.label,28))}</text>`;
+    s+=`<g${T[r.o]?` class="lk" data-o="${esc(r.o)}"`:''}><text x="${LW-8}" y="${y+16}" text-anchor="end">${esc(cut(r.label,28))}</text>`;
     r.v.forEach((v,i)=>{const w=v*sc;if(w<=0)return;s+=`<rect x="${x}" y="${y+4}" width="${Math.max(w-2,1.5)}" height="${RH-8}" rx="3" fill="${SER[i]}" data-tip="${esc(r.label)} · ${esc(keys[i])}: ${esc(fmt(v))}"/>`;x+=w});
     s+=`<text x="${x+6}" y="${y+16}" class="ty">${esc(ends[j])}</text></g>`;y+=RH}
   return`<svg class="viz" viewBox="0 0 ${W} ${y}" width="100%" role="img">${s}</svg>${keysLeg(keys)}`}
@@ -595,7 +607,7 @@ const hi=(v,a,b)=>v>=a?0:v>=b?1:2,lo=(v,a,b)=>v<a?0:v<b?1:2;
 async function dashView(fresh){
   $('#main').innerHTML=`<div id="doc">${loading()}</div>`;const d=$('#doc'),s=S;
   d.onclick=e=>{if(e.target.closest('#dash-reload'))return dashView(true);const g=e.target.closest('g[data-o]');if(g){const t=T[g.dataset.o];catalog={schema:t.schema,query:t.name,page:0};show('dict')}};
-  try{if(fresh||!DS||Date.now()-DS.at>60000){const st=await api('stats');if(S!==s)return;DS={at:Date.now(),st}}if(d.isConnected)d.innerHTML=dashHtml(DS.st)}catch(e){if(d.isConnected)d.innerHTML=`<p>${esc(e.message)}</p>`}}
+  try{if(fresh||!DS||Date.now()-DS.at>60000){const st=await api('stats');if(S!==s)return;DS={at:Date.now(),st}}if(d.isConnected)d.innerHTML=dashHtml(DS.st)}catch(e){if(d.isConnected)d.innerHTML=`<div class="empty"><p role="alert">${esc(e.message)}</p><button class="noprint" id="dash-reload">Yeniden dene</button></div>`}}
 function dashHtml(st){
   if (!guess) findGuess();
   const db=st.db,sum=(a,f)=>a.reduce((x,y)=>x+(f(y)||0),0),ts=st.tables.filter(t=>T[t.oid]?vis(t.oid):visRel(t.schema,t.rel)),top=(a,f,n=12)=>[...a].sort((x,y)=>f(y)-f(x)).filter(x=>f(x)>0).slice(0,n);
@@ -624,7 +636,7 @@ function dashHtml(st){
 
 // tables whose name matches first, then tables that only have a matching column
 function catalogTables(){
-  const term=catalog.query.trim().toLowerCase(),has=v=>v?.toLowerCase().includes(term),byName=[],byCol=[];
+  const term=fold(catalog.query.trim()),has=v=>fold(v).includes(term),byName=[],byCol=[];
   for(const t of VT()){
     if(catalog.schema&&t.schema!==catalog.schema)continue;
     if(!term||[t.name,t.schema+'.'+t.name].some(has)){byName.push(t);continue}
@@ -700,12 +712,15 @@ async function sheets(){
     const sum=[['Bölüm','Tablo','Durum','Kayıt sayısı','Dosyadaki örnek','Not'],['Seçim',tn(r.root),{blocked:'Silinemez',unknown:'Tam hesaplanamadı'}[r.verdict]||'Silinebilir',r.selected,'',cut(im.label,300)]],out=[['Özet',sum]];
     const add=(part,e,state,count,note)=>{sum.push([part,tn(e.to),state,count,e.rows?.length||0,note]);if(e.rows?.length)out.push([tn(e.to),[e.cols,...e.rows]])};
     for(const e of r.edges.filter(e=>vis(e.to)))add('Etkilenen kayıtlar',e,(ST[e.status]||[,e.status])[1],e.count,e.from!==r.root?tn(e.from)+' kaydı üzerinden':'');
-    for(const e of r.metadata||[])add('Metadata ilişkileri',e,'Eşleşir',e.rows.length,'');
+    const bak=(part,l)=>{for(const e of l||[])if(e.error)sum.push([part,tn(e.to),'Bakılamadı','','',why(e.error)])};
+    for(const e of (r.metadata||[]).filter(e=>!e.error&&vis(e.to)))add('Metadata ilişkileri',e,'Eşleşir',e.rows.length,'');
     for(const e of (r.files?.hits||[]).filter(e=>!e.error&&vis(e.to)))add('Bağlı dosyalar',e,'Eşleşir',e.count,'');
     for(const e of (r.parents?.edges||[]).filter(e=>vis(e.to)))add('Bağlı olduğu kayıtlar',e,e.level===1?'Doğrudan':e.level+'. basamak',e.count,e.on.join(', ')+' ile');
+    bak('Metadata ilişkileri',r.metadata);bak('Bağlı dosyalar',r.files?.hits);bak('Bağlı olduğu kayıtlar',r.parents?.errors);
+    const h=impHidden(r);if(h.g.length)sum.push(['Gizlenen tablolar',h.g.map(x=>GRP[x]).join(', '),'Dosyaya yazılmadı',h.n,'','Tablo kataloğunda grubu işaretleyip yeniden indir']);
     return out}
   throw Error('Bu ekranın Excel çıktısı yok')}
-$('#xlsx').onclick=run(async()=>{const x=await sheets();await save(()=>xlsx(x),`${S.db}-${TABS[tab][0]}.xlsx`);$('#menu').hidden=true});
+$('#xlsx').onclick=run(async()=>{const uzun=tab==='imp'&&!im.res&&im.rows?.rows?.length,x=uzun?0:await sheets();await save(async()=>xlsx(x||await sheets()),`${S.db}-${TABS[tab][0]}.xlsx`);$('#menu').hidden=true});
 const MM={A4:[210,297],A3:[297,420],A2:[420,594],A1:[594,841],A0:[841,1189]};
 // Too small to read on one sheet: the first page shows the whole diagram with the parts marked,
 // then one page per part at a readable size. At most 60 parts; a bigger paper gives fewer.
@@ -725,10 +740,12 @@ function report(){
   if(tab==='er'){const b=bounds(M.N);if(b[2]>b[3])[w,h]=[h,w];const t=erTiles(b,w-20,h-54);
     body=`<svg viewBox="${b.join(' ')}" style="display:block;width:${w-20}mm;height:${h-54}mm;margin-top:2mm">${erSvg(M,null,true,true)}${t.map}</svg><div class="legend" style="margin-top:3mm">${legendHtml()}</div>${t.pages}`}
   else if(tab==='dict')body=catalogTable(catalogTables());
-  else{const d=$('#doc')?.cloneNode(true);if(!d||!d.innerText.trim())throw Error('Önce bir sonuç aç');d.querySelectorAll('[data-more]').forEach(x=>x.textContent=', '+x.dataset.tip);d.querySelectorAll('.noprint,.q').forEach(x=>x.remove());d.querySelectorAll('details').forEach(x=>x.open=true);body=d.innerHTML}
-  return`<!doctype html><html lang="tr"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline'"><title>${esc(S.db)} - ${TABS[tab][0]}</title><style>${$('#shared').textContent}
+  else if(tab==='idx'&&IXR?.length)body=indexTable(IXR);// every row, not the page on the screen
+  else if(tab==='imp'&&!im.res&&im.rows?.rows?.length){[w,h]=[h,w];body=`<h2>${esc(tn(im.t))}</h2><p class="dim">Ekrandaki sayfa: ${nf(im.rows.rows.length)} kayıt. Süzgece uyan bütün kayıtlar için Excel indir.</p>${tbl(im.rows.cols,im.rows.rows.map(x=>x.v))}`}
+  else{const d=$('#doc')?.cloneNode(true);if(!d||!d.innerText.trim())throw Error(tab==='yukselt'?'Rapor, yükseltme bitince ya da "Geçmiş yükseltmeler"den bir iş açılınca alınır.':'Önce bir sonuç aç');d.querySelectorAll('[data-more]').forEach(x=>x.textContent=', '+x.dataset.tip);d.querySelectorAll('.noprint,.q').forEach(x=>x.remove());d.querySelectorAll('details').forEach(x=>x.open=true);body=d.innerHTML}
+  return`<!doctype html><html lang="tr"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline'"><title>${esc(tab==='yukselt'?yk.is.d.sunucu:S.db)} - ${TABS[tab][0]}</title><style>${$('#shared').textContent}
   @page{size:${w}mm ${h}mm;margin:10mm}body{font-size:11px}.table-link{font:inherit;border:0;background:none;padding:0}code{font-size:9px}.tag{font-size:10px}table{font-size:10px}th,td{padding:4px 6px}tr,.verdict{break-inside:avoid}h2,h3,.chk>summary{break-after:avoid}thead{display:table-header-group}.scroll{overflow:visible}section{margin-bottom:22px}.tree table{font-size:8px}.tree th,.tree td{padding:2px 3px}.top{display:flex;justify-content:space-between;border-bottom:1px solid var(--line);padding-bottom:4px;margin-bottom:10px}.part{break-before:page;margin:0}</style></head>
-  <body><div class="top"><b>${esc(S.db)} · ${TABS[tab][0]}</b><span class="dim">${new Date().toLocaleString('tr-TR')}</span></div>${body}</body></html>`}
+  <body><div class="top"><b>${esc(tab==='yukselt'?yk.is.d.sunucu:S.db)} · ${TABS[tab][0]}</b><span class="dim">${new Date().toLocaleString('tr-TR')}</span></div>${body}</body></html>`}
 const seg=()=>$('#paper').innerHTML=Object.keys(MM).map(k=>`<button data-p="${k}" class="${k===paper?'on':''}">${k}</button>`).join('');seg();
 $('#paper').onclick=e=>{if(e.target.dataset.p){paper=e.target.dataset.p;seg()}};
 $('#ob').onclick=()=>$('#menu').hidden=!$('#menu').hidden;
@@ -737,33 +754,76 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape')$('#menu').hidden=tr
 $('#svg').onclick=()=>{save(new Blob([erFile()],{type:'image/svg+xml'}),erName()+'.svg');$('#menu').hidden=true};
 $('#png').onclick=()=>{save(erPng,erName()+'.png');$('#menu').hidden=true};
 $('#print').onclick=run(async()=>{const f=document.createElement('iframe');f.style.cssText='position:fixed;width:0;height:0;border:0';f.srcdoc=report();f.onload=()=>{f.contentWindow.onafterprint=()=>f.remove();f.contentWindow.print()};$('#menu').hidden=true;document.body.append(f)});
-$('#pdf').onclick=run(async()=>{const b=$('#pdf'),html=report(),n=`${S.db}-${TABS[tab][0]}.pdf`;b.disabled=true;b.textContent='Hazırlanıyor…';try{await save(()=>api('pdf',{html},1),n);$('#menu').hidden=true}finally{b.disabled=false;b.textContent='PDF indir'}});
+$('#pdf').onclick=run(async()=>{const b=$('#pdf'),html=report(),n=tab==='yukselt'?`${yk.is.d.sunucu} PostgreSQL ${yk.is.d.eski} - ${yk.is.d.yeni} yükseltme raporu.pdf`:`${S.db}-${TABS[tab][0]}.pdf`;b.disabled=true;b.textContent='Hazırlanıyor…';try{await save(()=>api('pdf',{html},1),n);$('#menu').hidden=true}finally{b.disabled=false;b.textContent='PDF indir'}});
 
 const tip=e=>{const t=e.target.closest?.('[data-tip]'),p=$('#tip');if(!t?.dataset.tip){p.hidden=true;return}p.textContent=t.dataset.tip;p.hidden=false;const r=t.getBoundingClientRect(),w=p.offsetWidth,h=p.offsetHeight;p.style.left=Math.max(8,Math.min(r.left+r.width/2-w/2,innerWidth-w-8))+'px';p.style.top=(r.bottom+h+10>innerHeight?r.top-h-6:r.bottom+6)+'px'};
 document.addEventListener('pointerover',tip);document.addEventListener('focusin',tip);document.addEventListener('focusout',()=>$('#tip').hidden=true);
 document.addEventListener('click',e=>{const b=e.target.closest('[data-copy]');if(b)navigator.clipboard.writeText(b.dataset.copy).then(()=>msg('Kopyalandı'),()=>msg('Kopyalanamadı',1));if(e.target.closest('summary .q'))e.preventDefault()});
-/* ---- quick find (Ctrl+K): any table or screen by name ---- */
-function palette(){
-  if($('#pal')||!S||$('#app').hidden)return;const d=document.createElement('dialog');d.id='pal';
-  d.innerHTML='<input type="search" placeholder="Tablo ya da ekran adı" aria-label="Tablo ya da ekran bul" spellcheck="false"><div id="palr"></div><div id="palf"><span><kbd>Enter</kbd>Kayıtlarını aç</span><span><kbd>Ctrl Enter</kbd>Diyagramda göster</span><span><kbd>Shift Enter</kbd>Katalogda göster</span></div>';
-  document.body.append(d);const inp=d.querySelector('input'),box=$('#palr'),names=VT().map(t=>{const n=tn(t.oid);return[t,n,n.toLowerCase(),t.name.toLowerCase()]});let hits=[],at=0;
-  const draw=()=>{const s=inp.value.trim().toLowerCase(),first=x=>x[2].startsWith(s)||x[3].startsWith(s);
-    const scr=Object.entries(TABS).filter(([,v])=>!s||v[0].toLowerCase().includes(s)).map(([k,v])=>({k,label:v[0],note:'Ekran'}));
-    const tb=s?names.filter(x=>x[2].includes(s)).sort((a,b)=>first(b)-first(a)||a[2].length-b[2].length).slice(0,40).map(([t,n])=>({o:t.oid,label:n,note:t.rows==null?'Tablo':nf(t.rows)+' kayıt'})):[];
-    hits=[...tb,...scr];at=Math.min(at,Math.max(0,hits.length-1));
-    box.innerHTML=hits.map((h,i)=>`<button type="button" data-i="${i}" class="${i===at?'on':''}"><b>${esc(h.label)}</b><small>${esc(h.note)}</small></button>`).join('')||'<p class="dim">Bu adda tablo ya da ekran yok.</p>';
+/* ---- quick find (Ctrl+K): a table with everything that can be done with it, a view, a column, a screen, an action ---- */
+// what can be done with a table: screen, name, what it does, other words people use for it
+const ISLER=[['er','Diyagram','İlişkili tablolarıyla göster','iliski sema cizim er bag'],['imp','Kayıtlar','Kayıtlarını aç, silinirse ne olacağını gör','bagimlilik kayit veri satir sil etki filtre'],['dict','Katalog','Şema, tahmini kayıt sayısı','kolon tablo'],
+  ['idx','İndeksler','İlişki ve mekânsal kolonlarının indeksleri','index gist'],['aktar','Veri aktarımı','Bu tabloya dosyadan kayıt ekle','import iceri yukle csv excel shapefile geojson kml dosya']];
+const EKRAN={er:'er iliski sema cizim foreign key',imp:'silme etki kayit veri filtre dosya metadata',dict:'tablo kolon sema kayit sayisi liste',idx:'index gist eksik',dash:'boyut saglik grafik istatistik baglanti olu kayit en buyuk',aktar:'import iceri yukle csv excel shapefile shp geojson kml dosya',yukselt:'upgrade guncelleme versiyon postgis linux ssh yedek rapor gecmis'};
+function tabloIs(k,o){
+  if(k==='dict'){catalog={schema:T[o].schema,query:T[o].name,page:0};return show('dict')}
+  if(k==='idx'){show('idx');$('#ixq').value=tn(o);return $('#ixq').oninput()}
+  sel=o;if(k==='er')er={...er,hops:1,pos:{},vb:null};
+  if(k==='aktar'){if(ia?.work){show('aktar');return msg('Süren işin bitmesini bekle, sonra başka tablo seç.',1)}
+    if(!ia||ia.res)ia=newIa();Object.assign(ia,{mode:'old',table:o,tgt:null,terr:'',chk:null,ek:0})}show(k)}
+// the whole diagram with views, moved to this one
+function viewAc(o){sel=0;er={...er,schema:'',hops:99,v:true,pos:{},vb:null};show('er');const n=M.N[o],r=$('#er').getBoundingClientRect();
+  if(!n)return msg('Bu view diyagramda görünen hiçbir tablodan okumuyor.',1);er.vb=[n.x+W/2-r.width/2,n.y+n.h/2-r.height/2,r.width,r.height];$('#er').setAttribute('viewBox',er.vb.join(' '));renderEr()}
+// actions that are possible right now: name, note, other words, what to do
+function komutlar(){
+  const bas=x=>()=>$(x).click(),ekran=TABS[tab][0],cik=[['#pdf','PDF indir','rapor cikti'],['#print','Yazdır','cikti yazici'],['#xlsx','Excel indir','cikti xlsx'],['#svg','SVG indir','cikti'],['#png','PNG indir','cikti resim']],kutu=(k,ad)=>[ad+(er[k]?' gizle':' göster'),'Diyagram','kolon view',()=>{er={...er,[k]:!er[k],pos:{},vb:null};show('er')}];
+  return[...$('#out').hidden?[]:cik.filter(x=>!$(x[0]).hidden).map(([x,ad,w])=>[ad,ekran+' ekranı',w,bas(x)]),
+    ['Eksik indeksler','İndeksi olmayan ilişki kolonları','index yok',()=>{show('idx');$('#ixstate').value='Yok';$('#ixstate').onchange()}],
+    ['Metadata yükle',metadata.file||'Netigma dosyasındaki ilişkiler','config xml iliski',()=>{if(!$('#meta-load'))show('er');$('#meta-load').click()}],
+    kutu('full','Tüm kolonları'),...S.views.length?[kutu('v','View\'ları')]:[],
+    ...Object.keys(GRP).filter(g=>S.tables.some(t=>HID[t.oid]===g)).map(g=>[`${GRP[g]} tablolarını ${grpOn(g)?'gizle':'göster'}`,'Katalog, diyagram, indeks ve Pano','grup dahil',()=>{grpSet(g,!grpOn(g));show(tab)}]),
+    ['Yapıyı yeniden oku','Yeni tablolar ve kolonlar görünür','yenile',bas('#reload')],
+    ['İlk kurulum','Kısıtlı kullanıcılar, okuma yetkisi','yetki parola dbmanager_user dbmanager_aktarim kullanici',run(async()=>{const x=await kurulumBox({...MEM.conn,db:S.db});if(!x)return;if(x.okuyan){msg('Parola değişti, yeni parolayla gir');$('#bye').click()}else{await refresh();show(tab)}})],
+    ...S.dbs.filter(d=>d!==S.db).map(d=>[d,'Veritabanına geç','veritabani degistir db',()=>{$('#dbs').value=d;$('#dbs').onchange()}]),['Çıkış','Bağlantıyı kapat','cikis',bas('#bye')]]}
+function palette(ilk=''){
+  // not over an open question, and not while another database opens
+  if($('dialog[open]')||$('#nav').inert||!S||$('#app').hidden)return;const d=document.createElement('dialog');d.id='pal';
+  d.innerHTML='<input type="search" placeholder="Tablo, kolon, ekran ya da işlem: yapı diyagram, excel…" aria-label="Tablo, kolon, ekran ya da işlem bul" spellcheck="false"><div id="palr"></div><div id="palf"><span><kbd>Enter</kbd>Aç</span><span><kbd>Ctrl Enter</kbd>Diyagramda göster</span><span><kbd>Shift Enter</kbd>Katalogda göster</span></div>';
+  document.body.append(d);const inp=d.querySelector('input'),box=$('#palr'),ad=t=>[t,tn(t.oid),fold(tn(t.oid)),fold(t.name)],hep=S.tables.map(ad),view=S.views.map(ad),kom=komutlar(),kol=new Map;let hits=[],at=0;
+  for(const t of VT())for(const c of t.cols){const k=fold(c.n);kol.has(k)?kol.get(k)[1]++:kol.set(k,[c.n,1])}
+  // 0 the very name, 1 begins so, 2 holds every word
+  const puan=(x,w,s)=>x[3]===s||x[2]===s?0:x[3].startsWith(w[0])||x[2].startsWith(w[0])?1:2;
+  const ara=s=>{const w=s.split(/[\s>–-]+/).filter(Boolean),out=[],put=(p,h)=>out.push({p,i:out.length,...h}),ks=`${w.join(' ')}`;
+    const isim=x=>w.every(k=>x[2].includes(k)),kacak={};
+    for(const x of hep){// words that are not in the name must fit something that can be done with the table
+      const kalan=w.filter(k=>!x[2].includes(k)),tam=isim(x);if(!w.length||kalan.length===w.length&&!(x[2].includes(s)))continue;
+      const is=tam?ISLER:ISLER.filter(k=>kalan.every(y=>fold(k[1]+' '+k[3]).includes(y)));if(!is.length)continue;
+      const g=HID[x[0].oid];if(g&&!grpOn(g)){kacak[g]=(kacak[g]||0)+1;continue}
+      put(puan(x,w,s)+(tam?0:.5)+x[2].length/1e3,{o:x[0].oid,label:x[1],t:x[0],is})}
+    // the best one with all that can be done with it, the others with one line each
+    const tb=out.splice(0).sort((a,b)=>a.p-b.p||a.i-b.i).slice(0,40),satir=[];
+    for(const [i,h] of tb.entries()){const hepsi=i===0&&h.p<2||h.is.length<ISLER.length;
+      if(hepsi)for(const k of h.is)satir.push({p:h.p,o:h.o,k:k[0],label:`${h.label} – ${k[1]}`,note:k[2]});else satir.push({p:h.p+1,o:h.o,k:'imp',label:h.label,note:h.t.rows==null?'Tablo':nf(h.t.rows)+' kayıt'})}
+    if(w.length)for(const x of view.filter(isim).slice(0,20))satir.push({p:puan(x,w,s)+.6,f:()=>viewAc(x[0].oid),label:x[1],note:(x[0].mat?'Materialized view':'View')+' · diyagramda göster'});
+    if(s.length>1){const k=[...kol].filter(([n])=>w.every(y=>n.includes(y))).sort((a,b)=>(b[0]===s)-(a[0]===s)||a[0].length-b[0].length).slice(0,8);for(const [n,[c,a]] of k)satir.push({p:n===s?.8:2.5,f:()=>{catalog={schema:'',query:c,page:0};show('dict')},label:c,note:`Kolon · ${nf(a)} tabloda`})}
+    const uy=(label,ek)=>{const f=fold(label),h=f+' '+ek;return!w.length||f===ks?.9:f.startsWith(ks)?1.2:w.every(y=>f.includes(y))?1.4:w.every(y=>h.includes(y))?2.2:9};
+    for(const [k,v] of Object.entries(TABS)){const p=uy(v[0],EKRAN[k]);if(p<9)satir.push({p,f:()=>show(k),label:v[0],note:'Ekran'})}
+    // after a table of that name: Enter on a few letters must not log out or open another database
+    if(!w.length||s.length>2)for(const [label,note,ek,f] of kom){const p=uy(label,fold(note)+' '+ek);if(p<9)satir.push({p:(w.length?Math.max(p,1.2):p)+.05,f,label,note})}
+    for(const g in kacak)satir.push({p:tb.length?8:.5,kal:1,f:()=>{grpSet(g,true);show(tab)},label:`${GRP[g]} tablolarında ${nf(kacak[g])} eşleşme${tb.length?' daha':''}`,note:'Bu tabloları göster'});
+    return satir.map((h,i)=>({...h,i})).sort((a,b)=>a.p-b.p||a.i-b.i).slice(0,80)};
+  const draw=()=>{hits=ara(fold(inp.value.trim()));at=Math.min(at,Math.max(0,hits.length-1));
+    box.innerHTML=hits.map((h,i)=>`<button type="button" data-i="${i}" class="${i===at?'on':''}"><b>${esc(h.label)}</b><small>${esc(h.note)}</small></button>`).join('')||'<p class="dim">Bu adda tablo, kolon, ekran ya da işlem yok.</p>';
     box.querySelector('.on')?.scrollIntoView({block:'nearest'})};
-  const go=(h,e)=>{d.close();if(!h)return;if(h.k)return show(h.k);
-    if(e.shiftKey){const t=T[h.o];catalog={schema:t.schema,query:t.name,page:0};return show('dict')}
-    sel=h.o;if(e.ctrlKey){er={...er,hops:1,pos:{},vb:null};return show('er')}show('imp')};
+  const go=(h,e)=>{const s=inp.value;d.close();d.remove();if(!h)return;if(h.kal){h.f();return palette(s)}if(h.f)return h.f();
+    tabloIs(e.shiftKey?'dict':e.ctrlKey?'er':h.k,h.o)};
   inp.oninput=()=>{at=0;draw()};
   d.onkeydown=e=>{if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();at=(at+(e.key==='ArrowDown'?1:hits.length-1))%Math.max(1,hits.length);draw()}else if(e.key==='Enter'){e.preventDefault();go(hits[at],e)}};
   box.onclick=e=>{const b=e.target.closest('[data-i]');if(b)go(hits[b.dataset.i],e)};
-  d.onclick=e=>{if(e.target===d)d.close()};d.onclose=()=>d.remove();d.showModal();draw()}
+  d.onclick=e=>{if(e.target===d)d.close()};d.onclose=()=>d.remove();d.showModal();inp.value=ilk;draw()}
 document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&!e.altKey&&e.key.toLowerCase()==='k'){e.preventDefault();palette()}});
-$('#find').onclick=palette;
+$('#find').onclick=()=>palette();
 $('#bye').onclick=run(async()=>{try{await api('logout',{is:!!MEM.yukIs})}finally{tok=sessionStorage.tok='';login()}});
-$('#nav').onclick=e=>{const b=e.target.closest('[data-t]');if(b)show(b.dataset.t)};
+$('#nav').onclick=e=>{const t=e.target.closest('[data-t]')?.dataset.t;if(t){show(t);$(`#nav [data-t="${t}"]`)?.focus()}};
 $('#lq').oninput=list;$('#li').onclick=e=>{const b=e.target.closest('[data-o]');if(b){if(tab==='er')er.hops=Number(b.dataset.o)?1:99;pick(b.dataset.o);$('#choose').focus()}};
 // While a database opens nothing else can be clicked into the old one; if its structure can not be read, the server goes back too.
 $('#dbs').onchange=run(async()=>{const d=$('#dbs'),to=d.value,was=S.db;if(to===was)return;d.disabled=true;$('#main').innerHTML=loading('Veritabanı açılıyor');$('#nav').inert=true;
@@ -771,4 +831,5 @@ $('#dbs').onchange=run(async()=>{const d=$('#dbs'),to=d.value,was=S.db;if(to===w
 $('#reload').onclick=run(async()=>{const b=$('#reload');b.disabled=true;try{await refresh();INF=null;show(tab);msg('Yapı yeniden okundu')}finally{b.disabled=false}});
 // the window changed size: same zoom, same corner
 addEventListener('resize',()=>{const v=$('#er');if(!S||tab!=='er'||!v||!er.vb||!erW)return;const r=v.getBoundingClientRect();if(!r.width)return;const s=erW/er.vb[2];er.vb[2]=r.width/s;er.vb[3]=r.height/s;erW=r.width;v.setAttribute('viewBox',er.vb.join(' '));scheduleErRender()});
-fetch('/api/mem').then(r=>r.json()).then(m=>{if(m&&typeof m==='object'&&!Array.isArray(m))MEM=m},()=>{}).finally(()=>tok?load().catch(login):login());
+Promise.all([fetch('/api/mem').then(r=>r.json()).then(m=>{if(m&&typeof m==='object'&&!Array.isArray(m))MEM=m},()=>{}),fetch('/api/bilgi').then(r=>r.json()).then(b=>BILGI=b,()=>{})])
+  .finally(()=>{if(BILGI.uyari)msg(BILGI.uyari,1);return tok?load().catch(login):login()});

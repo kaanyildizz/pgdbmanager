@@ -43,6 +43,19 @@ extern "system" {
 #[link(name = "kernel32")]
 extern "system" {
     fn LocalFree(p: *mut c_void) -> *mut c_void;
+    fn CloseHandle(h: *mut c_void) -> i32;
+    fn GetCurrentProcess() -> *mut c_void;
+    fn WerSetFlags(f: u32) -> i32;
+}
+#[link(name = "advapi32")]
+extern "system" {
+    fn OpenProcessToken(p: *mut c_void, access: u32, t: *mut *mut c_void) -> i32;
+    fn GetTokenInformation(t: *mut c_void, class: i32, o: *mut c_void, len: u32, need: *mut u32) -> i32;
+    fn ConvertSidToStringSidW(sid: *mut c_void, s: *mut *mut u16) -> i32;
+    fn ConvertStringSecurityDescriptorToSecurityDescriptorW(s: *const u16, rev: u32, sd: *mut *mut c_void, len: *mut u32) -> i32;
+    fn GetSecurityDescriptorDacl(sd: *mut c_void, has: *mut i32, acl: *mut *mut c_void, def: *mut i32) -> i32;
+    fn SetSecurityInfo(h: *mut c_void, kind: i32, what: u32, owner: *mut c_void, group: *mut c_void, dacl: *mut c_void, sacl: *mut c_void) -> u32;
+    fn SetNamedSecurityInfoW(n: *const u16, kind: i32, what: u32, owner: *mut c_void, group: *mut c_void, dacl: *mut c_void, sacl: *mut c_void) -> u32;
 }
 const NO_UI: u32 = 1; // CRYPTPROTECT_UI_FORBIDDEN
 
@@ -79,6 +92,72 @@ impl<'de> Deserialize<'de> for Gizli {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         Ok(Gizli::new(&String::deserialize(d)?))
     }
+}
+
+const YALNIZ: u32 = 0x8000_0004; // DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION: nothing comes from the folder above
+fn hata(ok: bool) -> io::Result<()> {
+    if ok {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+fn genis(s: &std::ffi::OsStr) -> Vec<u16> {
+    std::os::windows::ffi::OsStrExt::encode_wide(s).chain([0]).collect()
+}
+/// Turns a list of rights (SDDL) into the form the system calls take.
+fn izin(sddl: &str, ver: impl FnOnce(*mut c_void) -> u32) -> io::Result<()> {
+    let n = std::ptr::null_mut;
+    let (mut sd, mut acl, mut has, mut def) = (n(), n(), 0, 0);
+    // SAFETY: `acl` points into `sd`, which Windows makes and which lives until it is given back at the end
+    unsafe {
+        hata(ConvertStringSecurityDescriptorToSecurityDescriptorW(genis(sddl.as_ref()).as_ptr(), 1, &mut sd, n().cast()) != 0)?;
+        let r = hata(GetSecurityDescriptorDacl(sd, &mut has, &mut acl, &mut def) != 0).map(|()| ver(acl));
+        LocalFree(sd);
+        match r? {
+            0 => Ok(()),
+            e => Err(io::Error::from_raw_os_error(e as i32)),
+        }
+    }
+}
+/// Other programs of the same Windows user may see that the process is there, wait for it and end it: not read
+/// its memory, write into it, copy its handles or give themselves these rights back (OW). The system may do all.
+pub fn sureci_kapat(h: *mut c_void) -> io::Result<()> {
+    let n = std::ptr::null_mut;
+    // SAFETY: an open process handle and a list of rights that outlives the call
+    izin("D:(A;;0x101001;;;OW)(A;;GA;;;SY)", |acl| unsafe { SetSecurityInfo(h, 6, YALNIZ, n(), n(), acl, n()) })
+}
+/// The first thing the program does.
+pub fn kendini_kapat() -> io::Result<()> {
+    // SAFETY: plain calls; the handle is a constant that needs no closing
+    unsafe {
+        WerSetFlags(1); // no heap in a crash report
+        sureci_kapat(GetCurrentProcess())
+    }
+}
+/// The folder of the program: this user, the system, the admins. Without this it takes over the rights that
+/// other programs have given to their own accounts on the user's profile.
+pub fn klasor(d: &Path) -> io::Result<()> {
+    std::fs::create_dir_all(d)?;
+    let n = std::ptr::null_mut;
+    let (mut t, mut need, mut s) = (n(), 0u32, std::ptr::null_mut::<u16>());
+    let mut b = [0usize; 32]; // TOKEN_USER starts with a pointer to the SID behind it
+                              // SAFETY: the buffer is large enough for any SID (68 bytes) and aligned for the pointer; the text is copied, then given back
+    let sid = unsafe {
+        hata(OpenProcessToken(GetCurrentProcess(), 8, &mut t) != 0)?;
+        let ok = GetTokenInformation(t, 1, b.as_mut_ptr().cast(), size_of_val(&b) as u32, &mut need) != 0
+            && ConvertSidToStringSidW(b[0] as *mut c_void, &mut s) != 0;
+        let r = hata(ok);
+        CloseHandle(t);
+        r?;
+        let len = (0..).take_while(|&i| *s.add(i) != 0).count();
+        let sid = String::from_utf16_lossy(std::slice::from_raw_parts(s, len));
+        LocalFree(s.cast());
+        sid
+    };
+    let ad = genis(d.as_os_str());
+    // SAFETY: name and list of rights outlive the call
+    izin(&format!("D:(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;{sid})"), |acl| unsafe { SetNamedSecurityInfoW(ad.as_ptr(), 1, YALNIZ, n(), n(), acl, n()) })
 }
 
 fn dpapi(b: &[u8], kapat: bool) -> io::Result<Vec<u8>> {

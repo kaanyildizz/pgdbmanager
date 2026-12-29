@@ -1,6 +1,6 @@
 [package]
 name = "pgdbmanager"
-version = "0.1.0"
+version = "1.0.0"
 edition = "2021"
 description = "PostgreSQL masaüstü aracı: ER diyagramı, silme etkisi, pano, veri aktarımı (CSV, Excel, Shapefile, GeoJSON, KML), PDF çıktı"
 repository = "https://github.com/kaanyildizz/pgdbmanager"

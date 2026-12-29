@@ -62,7 +62,7 @@ dialog{border:0;border-radius:14px;padding:0;box-shadow:0 24px 70px #0f2a3059;co
 #login .logo{width:64px;height:64px;display:block;margin:0 auto}#login h1{font-size:20px;font-weight:600;text-align:center;margin:-6px 0 4px}
 #login .sub{margin:-12px 0 2px;text-align:center;color:var(--dim);font-size:13px}
 #login label{display:grid;gap:5px;font-size:13px;color:var(--dim)}#login label input{color:var(--ink);font-size:14px;padding:9px 11px;width:100%}
-#login .two{display:grid;grid-template-columns:1fr 96px;gap:12px}#login .go{padding:10px}#login .ilk{margin:-6px 0 0;text-align:center;font-size:13px;color:var(--dim)}#login .err{margin:0}
+#login .two{display:grid;grid-template-columns:1fr 96px;gap:12px}#login .go{padding:10px}#login .ilk{margin:-6px 0 0;text-align:center;font-size:13px;color:var(--dim)}#login .err{margin:0}#login .surum{margin:-8px 0 0;text-align:center}.er-bos{position:absolute;inset:40% 0 auto;text-align:center}
 .recent{display:grid;gap:6px;border-top:1px solid var(--line);padding-top:14px}.recent>span{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--dim)}
 .recent button{display:flex;justify-content:space-between;gap:10px;align-items:baseline;text-align:left;padding:7px 11px;overflow:hidden}.recent small{color:var(--dim);overflow:hidden;text-overflow:ellipsis}
 
@@ -186,13 +186,13 @@ dialog{border:0;border-radius:14px;padding:0;box-shadow:0 24px 70px #0f2a3059;co
 .yk-adim i{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;border:1.5px solid var(--ctl);font-style:normal;font-size:12px;font-weight:600;flex:none}
 .yk-adim .ok,.yk-adim .on,.yk-adim .x{color:var(--ink)}.yk-adim .ok i{background:var(--ok);border-color:var(--ok);color:#fff}.yk-adim .x i{background:var(--del);border-color:var(--del);color:#fff}.yk-adim .on{background:var(--accbg);font-weight:600}.yk-adim .on i{border-color:var(--acc);border-top-color:transparent;animation:spin .8s linear infinite}
 .yk-log{margin:0;padding:12px 14px;height:420px;overflow:auto;background:#10242a;color:#d6e4e4;border-radius:8px;font:12px/1.55 Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
-.yk-is{margin-bottom:12px}.card.ia-sec details{margin-top:10px}#yk-giris{width:min(980px,94vw);margin:0 20px 20px}#yk-giris .loading{min-height:0;color:#fff}
+.yk-is{margin-bottom:12px}.yk-rapor>.bar{padding:0;margin:0 0 12px;background:none;border:0}.yk-rapor h2{margin:0}.yk-rapor h3{margin-top:22px}.yk-rapor details{margin-top:10px}.yk-rapor .yk-kv{margin-top:10px}.card.ia-sec details{margin-top:10px}#yk-giris{width:min(980px,94vw);margin:0 20px 20px}#yk-giris .loading{min-height:0;color:#fff}
 </style></head><body>
 <div id="login" hidden></div>
 <div id="app" hidden>
  <div id="side"><div class="brand"><svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#246a70"/><g fill="none" stroke="#fff" stroke-width="3.5"><ellipse cx="32" cy="19" rx="15" ry="6"/><path d="M17 19v26c0 3.3 6.7 6 15 6s15-2.7 15-6V19M17 32c0 3.3 6.7 6 15 6s15-2.7 15-6"/></g></svg><div><b>pgdbmanager</b><small>PostgreSQL · inceleme, aktarım, yükseltme</small></div></div>
   <div class="conn"><span class="lbl">Veritabanı<button id="reload" type="button" aria-label="Yapıyı yeniden oku" data-tip="Yapıyı yeniden oku: yeni tablolar ve kolonlar görünür">↻</button></span><select id="dbs" aria-label="Veritabanı"></select><div id="info"></div></div>
-  <button id="find" type="button" aria-label="Tablo ya da ekran bul"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg>Hızlı bul<kbd>Ctrl K</kbd></button>
+  <button id="find" type="button" aria-label="Tablo, kolon, ekran ya da işlem bul"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg>Hızlı bul<kbd>Ctrl K</kbd></button>
   <nav id="nav"></nav><span class="sp"></span><button id="bye"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4h3a2 2 0 012 2v12a2 2 0 01-2 2h-3M10 16l-4-4 4-4M6 12h10"/></svg>Çıkış</button></div>
 
  <div id="right"><div id="head"><div class="pt"><h1 id="ttl"></h1><p id="sub"></p></div><div id="chooser"><button id="choose" aria-expanded="false" aria-controls="list">Tablo seç ▾</button><div id="list" hidden><div><input id="lq" type="search" placeholder="Tablo ara" aria-label="Tablo ara"></div><div id="li"></div></div></div><span class="sp"></span>

@@ -33,6 +33,15 @@ r = await gir('gizli_yonetici', 'gizli-parola-12'); ok('Yöneticiye dönüşebil
 r = await gir('dosyaci', 'dosyaci-parola'); ok('Sunucunun dosyalarını okuyabilen giremez', /yönetici yetkisi/.test(r.error), r);
 r = await gir('okur', 'okur-parolasi-1'); ok('Kurumun kendi salt okur kullanıcısı girebilir', !!r.token, r);
 
+// ... by any way to write or to become somebody else, not only by the right on a whole table
+psql(`create role y_kolon login password 'y-kolon-parola'; grant update (name) on customers to y_kolon; create role y_sema login password 'y-sema-parola'; create schema y_acik; grant create on schema y_acik to y_sema;
+create role y_ozet login noinherit password 'y-ozet-parola'; grant pg_read_all_data to y_ozet`);
+r = [await gir('y_kolon', 'y-kolon-parola'), await gir('y_sema', 'y-sema-parola'), await gir('y_ozet', 'y-ozet-parola')];
+ok('Yalnız bir kolona yazabilen, tablo oluşturabilen ve özetlere geçebilen de giremez', /yazabiliyor/.test(r[0].error) && /oluşturabiliyor/.test(r[1].error) && /parola özetlerini/.test(r[2].error), r);
+r = psql(`select count(*) from pg_stat_activity where application_name = 'pgdbmanager' and usename <> 'okur'`); ok('Reddedilen girişten açık bağlantı kalmaz', r === '0', r);
+r = await js(`const f=$('#login form');f.user.value='postgres';f.password.value='yonetici-gizli';const A=api;let n=0;api=async(...a)=>{n++;return A(...a)};f.requestSubmit();await ww(200);api=A;return [n,f.password.value,f.user.value,$('#login .err').textContent,$('#login .surum').textContent]`);
+ok('Sayfada postgres yazılınca parola hiç gönderilmez; sürüm giriş ekranında yazar', r?.[0] === 0 && r[1] === '' && r[2] === 'dbmanager_user' && /postgres ile girilmez/.test(r[3]) && /pgdbmanager 1\.\d+\.\d+/.test(r[4]), r);
+
 // 2) setup: refused without effect, then through the dialog
 // what needs an admin, with the answer to the window that asks for one
 const yonet = async (yol, o, y = Y) => { const p = yanitla(y.user, y.password), r = await api(yol, { ...o, yonetici: {} }); r.pencere = await p; return r; };
@@ -51,6 +60,25 @@ ok('İki kullanıcı da yetkisiz ve SCRAM parolalı', psql(`select string_agg(ro
 const yazilan = `select coalesce(string_agg(c.oid::regclass || ':' || p, ' ' order by c.oid::regclass::text, p), '') from (select oid from pg_class where relkind in ('r', 'p', 'v', 'm') and relnamespace::regnamespace::text !~ '^pg_|^information') c, unnest(array['INSERT', 'UPDATE', 'DELETE', 'TRUNCATE']) p where has_table_privilege('ROL', c.oid, p) and not has_table_privilege('public', c.oid, p)`;
 ok('Kurulumdan sonra ikisi de hiçbir tabloya yazamaz', psql(yazilan.replace('ROL', 'dbmanager_user')) + psql(yazilan.replace('ROL', 'dbmanager_aktarim')) === '');
 ok('Okuyan her tabloyu okur, yazmayı denerse sunucu reddeder', psql('select count(*) from customers', 'dbmanager_user', OKU) === '50' && /HATA/.test(psql('begin read write; delete from customers', 'dbmanager_user', OKU)));
+// the reading user reads every database, but not the password hashes; a wider right given by an older version is taken back
+const ozet = `select has_table_privilege('dbmanager_user', 'pg_authid', 'select')::text`, big = psql('\\c big\nselect count(*) from tablo_7', 'dbmanager_user', OKU);
+ok('Okuyan, parola özetlerini okuyamaz; sunucunun öteki veritabanını da okur', psql(ozet) === 'false' && big === '5', [psql(ozet), big]);
+psql('create table yt_sonra(id int); insert into yt_sonra values (1)'); ok('Sonradan açılan tablo da okunur', psql('select count(*) from yt_sonra', 'dbmanager_user', OKU) === '1');
+psql('grant pg_read_all_data to dbmanager_user, dbmanager_aktarim'); r = [await gir('dbmanager_user', OKU), await api('yetki/gir', { password: YAZ })];
+ok('Parola özetlerini okuyabilen kullanıcı giremez, ne yapılacağı söylenir', psql(ozet) === 'true' && /parola özetlerini/.test(r[0].error) && /İlk kurulum.*yeniden çalıştır/.test(r[0].error) && /parola özetlerini/.test(r[1].error), r);
+psql('revoke pg_read_all_data from dbmanager_aktarim'); r = await kur('', ''); ok('Kurulum yeniden çalışınca o yetki geri alınır, giriş açılır', !r.error && /geri alındı/.test(r.yapilan?.join()) && psql(ozet) === 'false' && (await js(`tok=(await api('connect',${JSON.stringify({ ...YER, user: 'dbmanager_user', password: OKU })})).token;await load();return S.tables.length`)) > 0, r);
+// an admin who is no superuser gives what is theirs to give and says what is not
+psql(`create role kurucu login createrole password 'kurucu-parola-12'; create role baskasi; create table yt_baskasi(id int); alter table yt_baskasi owner to baskasi; revoke all on yt_baskasi from public, dbmanager_user; alter default privileges in schema public grant select on tables to dbmanager_user; grant dbmanager_user, dbmanager_aktarim to kurucu with admin option`);
+r = await kur('', '', { user: 'kurucu', password: 'kurucu-parola-12' });
+ok('Süper kullanıcı olmayan yönetici: veremediği yetki söylenir, verilmiş yetkiler kalır', !r.error && /okuyamıyor \(public\.yt_baskasi\)/.test(r.uyari?.join()) && psql('select count(*) from customers', 'dbmanager_user', OKU) === '50' && /HATA/.test(psql('select * from yt_baskasi', 'dbmanager_user', OKU)), r);
+r = await api('rows', { table: +psql('select $$yt_baskasi$$::regclass::oid::int') }); ok('Okunamayan tablo için ilk kurulumun yinelenmesi söylenir', /yt_baskasi.*okuma yetkisi verilmemiş.*kurulumu yeniden/.test(await js(`return why(${JSON.stringify(r.error || '')})`)) || /kurulumu yeniden/.test(r.error || ''), r);
+await kur('', ''); ok('Süper kullanıcıyla yinelenince o tablo da okunur', psql('select count(*) from yt_baskasi', 'dbmanager_user', OKU) === '0');
+// a table that came later belongs to somebody without any right on roles: with the passwords left empty the setup still gives the reading
+psql(`create role sahibi login password 'sahibi-parola-12'; create schema yt_sahip authorization sahibi; create table yt_sahip.yeni(id int); alter table yt_sahip.yeni owner to sahibi`);
+r = [psql('select count(*) from yt_sahip.yeni', 'dbmanager_user', OKU), await kur('', '', { user: 'sahibi', password: 'sahibi-parola-12' }), psql('select count(*) from yt_sahip.yeni', 'dbmanager_user', OKU)];
+ok('Rol yetkisi olmayan tablo sahibi de kurulumu yineleyip kendi tablosunu okutabilir', /HATA/.test(r[0]) && !r[1].error && r[2] === '0', r);
+psql('revoke temporary on database demo from public; revoke temporary on database demo from dbmanager_aktarim'); r = await kur('', '', { user: 'sahibi', password: 'sahibi-parola-12' });
+ok('Aktarım kullanıcısının eksik geçici tablo yetkisi söylenir', !r.error && /dbmanager_aktarim.*(TEMP|geçici)/i.test(r.uyari?.join(' ')), r); psql('grant temporary on database demo to public'); await kur('', '');
 ok('Yazan, yetki verilmeden hiçbir tabloyu okuyamaz da', /HATA/.test(psql('select count(*) from customers', 'dbmanager_aktarim', YAZ)));
 r = await kur('', 'yeni-yazan-parola'); await kur('', YAZ); ok('Kurulum yinelenebilir: boş bırakılan parola değişmez', !r.error && /parolası değişmedi/.test(r.yapilan?.join()) && psql('select 1', 'dbmanager_user', OKU) === '1' && psql('select 1', 'dbmanager_aktarim', YAZ) === '1', r);
 
@@ -84,6 +112,11 @@ const gelen = [], sunucu = net.createServer(k => k.on('data', b => { gelen.push(
 await new Promise(x => sunucu.listen(0, '127.0.0.1', x));
 r = await gir('dbmanager_user', 'CokGizliParola', { port: sunucu.address().port });
 ok('Parolayı açık isteyen sunucuya parola gönderilmez', /açık metin istiyor/.test(r.error) && !Buffer.concat(gelen).includes('CokGizli'), r); sunucu.close();
+// ... and one that asks for a proof the password could be guessed from
+const adim = (tur, b) => { const h = Buffer.alloc(9); h[0] = 0x52; h.writeInt32BE(8 + b.length, 1); h.writeInt32BE(tur, 5); return Buffer.concat([h, b]); }; let kanit = 0;
+const zayif = net.createServer(k => k.on('data', b => { const m = /r=([^,]+)$/.exec(b.toString('latin1')); if (b.length === 8) k.write('N'); else if (b[0] !== 0x70) k.write(adim(10, Buffer.from('SCRAM-SHA-256\0\0'))); else if (m && !/p=/.test(b.toString('latin1').slice(5))) k.write(adim(11, Buffer.from(`r=${m[1]}x,s=${Buffer.from('tuztuztuz').toString('base64')},i=1`))); else kanit++; }).on('error', () => {}));
+await new Promise(x => zayif.listen(0, '127.0.0.1', x)); r = await gir('dbmanager_user', 'CokGizliParola', { port: zayif.address().port });
+ok('Parola kanıtını zayıf ayarla isteyen sunucuya kanıt gönderilmez', /zayıf ayarla/.test(r.error) && kanit === 0, [r, kanit]); zayif.close();
 
 // 5) nothing is left behind
 await js(`$('#bye').click();await ww(600)`);

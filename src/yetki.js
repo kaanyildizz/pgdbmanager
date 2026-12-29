@@ -48,7 +48,7 @@ async function kurulumBox(yer) {
   let okuyan = '';
   const alan = (n, ad) => `<label class="fld"><span><b>${ad}</b> parolası</span><input name="${n}" type="password" minlength="12" autocomplete="off" spellcheck="false"></label>`;
   const r = await yoneticiBox({title: 'İlk kurulum', ok: 'Kullanıcıları oluştur',
-    html: `<p><b>${esc(yer.db)}</b> · ${esc(yer.host)}:${esc(yer.port)}</p><p>Uygulama <b>postgres</b> ile çalışmaz. Yönetici olarak bir kez girilir, iki kısıtlı kullanıcı oluşturulur ve o bağlantı kapatılır: <b>${OKUYAN}</b> yalnız okur, <b>${YAZAN}</b> yalnız senin seçtiğin tabloya yazar.</p>`,
+    html: `<p><b>${esc(yer.db)}</b> · ${esc(yer.host)}:${esc(yer.port)}</p><p>Uygulama <b>postgres</b> ile çalışmaz. Yönetici olarak bir kez girilir, iki kısıtlı kullanıcı oluşturulur ve o bağlantı kapatılır: <b>${OKUYAN}</b> bu sunucudaki <b>bütün veritabanlarını</b> okur ama hiçbirine yazamaz, <b>${YAZAN}</b> yalnız senin seçtiğin tabloya yazar.</p>`,
     extra: `<div class="two">${alan('okuyan', OKUYAN)}${alan('yazan', YAZAN)}</div>
       <p class="dim small">En az 12 karakter. Kullanıcı zaten varsa boş bırakılan parola değişmez. <button type="button" class="txt" data-uret>Güçlü parola üret</button></p><p class="warnline" data-not hidden>Parolaları şimdi güvenli bir yere not et; bir daha gösterilmez.</p>`,
     ready: f => f.querySelector('[data-uret]').onclick = () => { for (const k of ['okuyan', 'yazan']) { f[k].type = 'text'; f[k].value = parolaUret(); } f.querySelector('[data-not]').hidden = false; f.okuyan.select(); },

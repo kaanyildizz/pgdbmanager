@@ -133,6 +133,8 @@ struct Target {
     fks: Vec<TFk>,
     can_insert: bool,
     can_select: bool,
+    /// a partitioned table
+    parted: bool,
 }
 impl Target {
     fn name(&self) -> String {
@@ -153,7 +155,7 @@ impl Target {
 async fn target<C: GenericClient>(c: &C, oid: u32, gis: &Option<String>) -> R<Target> {
     let head = c
         .query_opt(
-            "SELECT n.nspname::text, c.relname::text, has_table_privilege(c.oid, 'INSERT'), has_table_privilege(c.oid, 'SELECT')
+            "SELECT n.nspname::text, c.relname::text, has_table_privilege(c.oid, 'INSERT'), has_table_privilege(c.oid, 'SELECT'), c.relkind = 'p'
              FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
              WHERE c.oid = $1 AND c.relkind IN ('r', 'p') AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'",
             &[&oid],
@@ -203,7 +205,7 @@ async fn target<C: GenericClient>(c: &C, oid: u32, gis: &Option<String>) -> R<Ta
         let q = if head.get(3) {
             format!(
                 "SELECT f_geometry_column::text, upper(type::text), srid, coord_dimension, false FROM {p}.geometry_columns WHERE f_table_schema = $1::text AND f_table_name = $2::text
-                 UNION ALL SELECT f_geography_column::text, upper(type::text), srid, coord_dimension, true FROM {p}.geography_columns WHERE f_table_schema = $1::text AND f_table_name = $2::text"
+                 UNION ALL SELECT f_geography_column::text, upper(type::text), coalesce(srid, 0), coalesce(coord_dimension, 2), true FROM {p}.geography_columns WHERE f_table_schema = $1::text AND f_table_name = $2::text"
             )
         } else {
             format!(
@@ -231,7 +233,7 @@ async fn target<C: GenericClient>(c: &C, oid: u32, gis: &Option<String>) -> R<Ta
         .iter()
         .map(|r| TFk { name: r.get(0), parent: r.get(1), cc: r.get(2), pc: r.get(3), pcast: r.get(4) })
         .collect();
-    Ok(Target { nsp, rel, cols, geoms, fks, can_insert: head.get(2), can_select: head.get(3) })
+    Ok(Target { nsp, rel, cols, geoms, fks, can_insert: head.get(2), can_select: head.get(3), parted: head.get(4) })
 }
 
 /// What this file needs on a table to write to it, as GRANT commands for the import user. Run by an admin.
@@ -249,6 +251,13 @@ pub async fn haklar(tx: &Transaction<'_>, oid: u32, update: bool, truncate: bool
         format!("GRANT USAGE ON SCHEMA {} TO {kim}", qi(&t.nsp)),
         format!("GRANT SELECT, INSERT{}{} ON TABLE {} TO {kim}", if update { ", UPDATE" } else { "" }, if truncate { ", TRUNCATE" } else { "" }, t.name()),
     ];
+    // before PostgreSQL 13 these two ask for the right on every partition as well
+    if (update || truncate) && r.get::<_, i32>(1) < 130_000 {
+        let q = "WITH RECURSIVE a AS (SELECT inhrelid AS o FROM pg_inherits WHERE inhparent = $1 UNION SELECT inhrelid FROM pg_inherits JOIN a ON inhparent = o)
+                 SELECT format('%I.%I', nspname, relname) FROM a JOIN pg_class c ON c.oid = o JOIN pg_namespace n ON n.oid = relnamespace WHERE relkind IN ('r', 'p') ORDER BY 1";
+        let ne = [(update, "UPDATE"), (truncate, "TRUNCATE")].iter().filter(|x| x.0).map(|x| x.1).collect::<Vec<_>>().join(", ");
+        v.extend(tx.query(q, &[&oid]).await?.iter().map(|b| format!("GRANT {ne} ON TABLE {} TO {kim}", b.get::<_, String>(0))));
+    }
     for c in t.cols.iter().filter(|c| c.seq != 0) {
         if let Some((name, ..)) = seq_state(tx, c.seq).await? {
             v.push(format!("GRANT USAGE, SELECT, UPDATE ON SEQUENCE {name} TO {kim}"));
@@ -351,6 +360,56 @@ pub async fn info(State(app): State<App>, h: HeaderMap, Json(q): Json<Info>) -> 
             "update": r.get::<_, bool>(0), "truncate": r.get::<_, bool>(1)});
     }
     Ok(Json(out))
+}
+
+/// SRID to write into a column that declares none, and the sentence that says so. The rows already there
+/// decide if they agree, so the table does not end up with two systems; else the file's own (`from`) is kept.
+/// 0 is an answer, too: write the coordinates as they are.
+async fn free_srid(c: &Transaction<'_>, p: &str, t: &Target, g: &GCol, from: i32, truncate: bool) -> R<(i32, String)> {
+    // tables made by AddGeometryColumn long ago carry a rule for it, and the rule may want none
+    let rule = "SELECT EXISTS (SELECT FROM pg_constraint k JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = ANY (k.conkey)
+                WHERE k.contype = 'c' AND k.conrelid = format('%I.%I', $1::text, $2::text)::regclass AND a.attname = $3::text
+                  AND pg_get_constraintdef(k.oid) ~* 'srid\\([^()]*\\) = 0\\M')";
+    let rule: bool = c.query_one(rule, &[&t.nsp, &t.rel, &g.name]).await?.get(0);
+    // a partition on another server may refuse this user: that must not stop an import that never goes there
+    c.batch_execute("SAVEPOINT z").await?;
+    let q = format!("SELECT min({p}.ST_SRID(t.{0}::{p}.geometry)), max({p}.ST_SRID(t.{0}::{p}.geometry)) FROM {1} t", qi(&g.name), t.name());
+    let seen: Option<(Option<i32>, Option<i32>)> = match c.query_one(&q, &[]).await {
+        Ok(r) => Some((r.get(0), r.get(1))),
+        Err(_) => {
+            c.batch_execute("ROLLBACK TO z").await?;
+            None
+        }
+    };
+    // plain geography is WGS 84 by definition
+    let own = if g.geog { 4326 } else { from };
+    let (to, why) = match seen {
+        _ if rule => (0, "Tablonun kuralı sistem bilgisi olmayan kayıt istiyor"),
+        Some((Some(a), Some(b))) if a == b && a > 0 => (a, "Tablodaki kayıtlar bu sistemi kullanıyor"),
+        Some((Some(0), Some(0))) if !truncate => (0, "Tablodaki kayıtlarda da sistem yazmıyor"),
+        other => {
+            if own == 0 {
+                return Err(format!(
+                    "{:?} kolonunun koordinat sistemi tanımlı değil, dosyanınki de bir EPSG koduyla tanınmadı. Dosyanın sistemini EPSG koduyla seç.",
+                    g.name
+                )
+                .into());
+            }
+            let why = match other {
+                Some((Some(0), Some(0))) => "Tablodaki kayıtlarda sistem yazmıyor, ama hepsi silinecek",
+                Some((Some(_), _)) => "Tablodaki kayıtlar birden çok sistem kullanıyor",
+                Some(_) => "Tabloda şekil yok",
+                None => "Tablodaki kayıtlar okunamadı",
+            };
+            (own, why)
+        }
+    };
+    let how = match to {
+        0 => "koordinatlar dosyadaki gibi, sistem bilgisi olmadan (SRID 0) yazılacak".to_string(),
+        _ if to == from || g.geog => format!("şekiller EPSG:{to} olarak yazılacak"),
+        _ => format!("şekiller EPSG:{to} sistemine dönüştürülüp yazılacak"),
+    };
+    Ok((to, format!("{:?} kolonunun koordinat sistemi tanımlı değil. {why}: {how}.", g.name)))
 }
 
 /// Where the rows already in a geometry column lie, as [west, south, east, north] in degrees. From the
@@ -554,6 +613,9 @@ pub struct Plan {
     /// existing target: empty it first, in the same transaction
     #[serde(default)]
     truncate: bool,
+    /// with "Aktar": the SRID the check has shown
+    #[serde(default)]
+    srid: Option<i32>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -595,6 +657,8 @@ struct Built<'a> {
     gcol: Option<String>,
     /// SRID the final geometry has
     to: i32,
+    /// where `to` comes from when the target column does not say it
+    to_why: Option<String>,
     multi: bool,
     geog: bool,
     /// text parameters of the statements ($1 = .prj text when set)
@@ -734,7 +798,8 @@ impl<'a> Built<'a> {
             let val = if fam == Fam::Text { norm.clone() } else { format!("({norm})::{cast}") };
             outs.push(Out { name: col.name.clone(), src: col.src, norm, val, check, notnull });
         }
-        let mut b = Built { plan, tgt, table, outs, from: "pg_temp.pgm_stage s".into(), gcol: None, to: 0, multi: false, geog: false, args: vec![] };
+        let mut b =
+            Built { plan, tgt, table, outs, from: "pg_temp.pgm_stage s".into(), gcol: None, to: 0, to_why: None, multi: false, geog: false, args: vec![] };
         if let Some(g) = &plan.geom {
             let p = j.gis.as_ref().ok_or("Bu veritabanında PostGIS kurulu değil; geometri aktarılamaz.")?;
             if seen.contains(&g.col) {
@@ -744,7 +809,13 @@ impl<'a> Built<'a> {
                 Some(t) => {
                     let gc = t.geoms.iter().find(|x| x.name == g.col).ok_or_else(|| E(format!("Hedef tabloda {:?} adlı geometri kolonu yok.", g.col)))?;
                     b.geog = gc.geog;
-                    (gc.srid.max(0), gc.dims, Some(gc.gtype.starts_with("MULTI")))
+                    let mut to = gc.srid;
+                    if to <= 0 {
+                        let from = if plan.prj().is_some() { 0 } else { g.from.max(0) };
+                        let (n, why) = free_srid(c, p, t, gc, from, plan.truncate).await?;
+                        (to, b.to_why) = (n, Some(why));
+                    }
+                    (to, gc.dims, Some(gc.gtype.starts_with("MULTI")))
                 }
                 None => {
                     ident(&g.col, "Geometri kolonu")?;
@@ -788,16 +859,14 @@ impl<'a> Built<'a> {
             } else {
                 "v.g".into()
             };
-            let moved = if let Some(t) = &prj {
-                if to == 0 {
-                    return Err("Hedef kolonun koordinat sistemi belli değil; .prj dönüşümü yapılamaz.".into());
+            let moved = match &prj {
+                Some(t) if to > 0 => {
+                    b.args.push(t.clone());
+                    format!("{p}.ST_Transform({fixed}, $1::text, {to})")
                 }
-                b.args.push(t.clone());
-                format!("{p}.ST_Transform({fixed}, $1::text, {to})")
-            } else if from == 0 || to == 0 || from == to {
-                format!("{p}.ST_SetSRID({fixed}, {to})")
-            } else {
-                format!("{p}.ST_Transform({fixed}, {to})")
+                Some(_) if b.tgt.is_none() => return Err("Hedef kolonun koordinat sistemi belli değil; .prj dönüşümü yapılamaz.".into()),
+                _ if from == 0 || to == 0 || from == to => format!("{p}.ST_SetSRID({fixed}, {to})"),
+                _ => format!("{p}.ST_Transform({fixed}, {to})"),
             };
             // decided from the data when the plan leaves it open
             b.multi = match multi {
@@ -873,9 +942,15 @@ impl<'a> Built<'a> {
         }
         let mut tail = String::new();
         let mut over = "";
+        // xmax = 0: the row is new; anything else: an old row written again
+        let (mut ret, mut fresh) = ("(xmax = 0) AS fresh".to_string(), "w.fresh".to_string());
         if let Some(t) = &self.tgt {
             if self.outs.iter().any(|o| t.col(&o.name).is_some_and(|c| c.identity == "a")) {
                 over = " OVERRIDING SYSTEM VALUE";
+            }
+            // a partitioned table has no xmax to give back; without an update every row written is new
+            if t.parted {
+                ret = "true AS fresh".into();
             }
             match self.plan.conflict.as_str() {
                 "skip" => tail = " ON CONFLICT DO NOTHING".into(),
@@ -889,16 +964,22 @@ impl<'a> Built<'a> {
                     tail = if set.is_empty() {
                         " ON CONFLICT DO NOTHING".into()
                     } else {
+                        if t.parted {
+                            // the whole statement sees the table as it was before it: a key found there is an old row
+                            // (a row someone else adds meanwhile is updated, too, but counted as new)
+                            ret = keys.join(", ");
+                            let on: Vec<String> = keys.iter().map(|k| format!("t.{k} = w.{k}")).collect();
+                            fresh = format!("NOT EXISTS (SELECT 1 FROM {} t WHERE {})", self.table, on.join(" AND "));
+                        }
                         format!(" ON CONFLICT ({}) DO UPDATE SET {}", keys.join(", "), set.join(", "))
                     };
                 }
                 _ => {}
             }
         }
-        // xmax = 0: the row is new; anything else: an old row written again
         Ok(format!(
-            "WITH w AS (INSERT INTO {} ({}){over} SELECT {} FROM {} ORDER BY s.n{tail} RETURNING (xmax = 0) AS fresh)
-             SELECT count(*) FILTER (WHERE fresh), count(*) FILTER (WHERE NOT fresh) FROM w",
+            "WITH w AS (INSERT INTO {} ({}){over} SELECT {} FROM {} ORDER BY s.n{tail} RETURNING {ret})
+             SELECT count(*) FILTER (WHERE q.f), count(*) FILTER (WHERE NOT q.f) FROM (SELECT {fresh} AS f FROM w OFFSET 0) q",
             self.table,
             names.join(", "),
             vals.join(", "),
@@ -1035,6 +1116,7 @@ pub async fn check(State(app): State<App>, h: HeaderMap, Json(plan): Json<Plan>)
     let blocked = !errors.is_empty();
     // geometry: what kinds, how many broken, where it lands
     if let (Some(g), Some(p)) = (&plan.geom, &gis) {
+        warns.extend(b.to_why.clone());
         let given = geom_given(g);
         let q = format!(
             "SELECT count(*) FILTER (WHERE NOT ({given})), count(*) FILTER (WHERE ({given}) AND r.g IS NULL),
@@ -1237,6 +1319,9 @@ pub async fn run(State(app): State<App>, h: HeaderMap, Json(plan): Json<Plan>) -
     }
     let tx = begin_tx(&mut j, &plan).await?;
     let b = Built::new(&plan, &ctx, &tx).await?;
+    if plan.srid.is_some_and(|n| n != b.to) {
+        return Err("Tablodaki kayıtlar kontrolden sonra değişti; şekiller söylenenden başka bir koordinat sistemiyle yazılırdı. Yeniden kontrol et.".into());
+    }
     let p = ctx.gis.clone().unwrap_or_default();
     let miss = b.missing();
     if !miss.is_empty() {

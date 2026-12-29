@@ -13,12 +13,14 @@
 #  - names of tables, columns and databases are somebody else's text: they reach a program only quoted, on
 #    one line, and nothing a mere table owner wrote is run with the rights of postgres
 #  - while the data moves the old cluster runs with its own config untouched, on a private socket
+#  - extensions end at the version of the installed package, and nothing beside them changes with that
+#    (eklentiler_guncelle). It can not be undone, so it comes last, when no way back happens by itself any more
 #
 # By hand, if the app is gone:   bash /var/lib/pgdbm-yukselt/<is>/betik geri <is> <sunucu adı>
 set -Eeuo pipefail
 export LC_ALL=C.UTF-8 PATH=/usr/sbin:/usr/bin:/sbin:/bin DEBIAN_FRONTEND=noninteractive
 export NEEDRESTART_MODE=l NEEDRESTART_SUSPEND=1 # apt must not restart services by itself
-umask 077
+umask 077; IFS=$' \t\n'
 BETIK=$(readlink -f "$0")
 cd /
 
@@ -29,6 +31,8 @@ ACILIS=/etc/systemd/system/pgdbm-yukselt-acilis.service
 GECIS_DK=60 # minutes the switch may wait for its approval while the outage runs
 TEST_DK=10  # minutes the app has to test the new cluster from outside
 APT_DK=15   # minutes to wait for a package update that is already running on the server
+VIEW_SN=180 # seconds that comparing what the views show may add to the outage, all together
+VIEW_BIR=15 # and one of them
 T=$'\t'
 
 son() { printf '%s\n' "$*" >&2; exit 1; }
@@ -44,7 +48,7 @@ is_ac() {
   [ -d "$J/d" ] || son "İş bulunamadı: $IS"
   V=$(oku v) AD=$(oku ad) VERI=$(oku veri) P=$(oku port) YV=$(oku yv) YP=$(oku yp) PV=$(oku pv)
   B=/usr/lib/postgresql/$V/bin YB=/usr/lib/postgresql/$YV/bin
-  OSOK=$(oku osok) YSOK=/var/run/postgresql
+  OSOK=$(oku osok) YSOK=/var/run/postgresql; sessiz "$V"
   N=$(($(nproc) / 2)); [ "$N" -ge 1 ] || N=1; [ "$N" -le 8 ] || N=8
 }
 yaz() { printf '%s' "$2" | tek >"$J/d/.$1" 2>/dev/null && mv -f "$J/d/.$1" "$J/d/$1" 2>/dev/null || true; }
@@ -78,10 +82,10 @@ yakala() { # the user reads the step and the program's own words; the line numbe
 bosal() { # unit: the one before may still be on its way out, its name is free only then
   local n; for ((n = 0; n < 150; n++)); do systemctl reset-failed "$1" 2>/dev/null || true; [ "$(systemctl show -p LoadState --value "$1")" != not-found ] || return 0; sleep 0.2; done
 }
-kos() {
+kos() { # the way back runs as ExecStopPost, and TimeoutStopSec counts for it too: longer than the longest waits in it
   local once; once=$(oku durum); bosal "$BIRIM.service"
   yaz hata ""; yaz durum calisiyor; yaz izin "$1"
-  systemd-run --quiet --collect --unit="$BIRIM" -p TimeoutStopSec=300 -p "ExecStopPost=/bin/bash $J/betik bitti $IS" /bin/bash "$J/betik" "$@" ||
+  systemd-run --quiet --collect --unit="$BIRIM" -p TimeoutStopSec=7200 -p "ExecStopPost=/bin/bash $J/betik bitti $IS" /bin/bash "$J/betik" "$@" ||
     { yaz izin ""; yaz durum "${once:-hata}"; yaz hata "İş sunucuda başlatılamadı"; return 1; } # nothing runs, so nothing may look as if it did
 }
 # while the job waits for somebody, this looks every 20 seconds: is the time up, was a cluster started or stopped by others?
@@ -141,8 +145,12 @@ aptla() { # apt-get, after whoever else is at it; output in apt.log
 }
 
 # ---------------------------------------------------------------- talking to the clusters
+# What is loaded holds password hashes and the passwords of foreign servers. A server that writes its commands to
+# its log, or keeps them for statistics, would keep these too, so our own sessions leave nothing there.
+SESSIZ="-c log_statement=none -c log_duration=off -c log_min_duration_statement=-1 -c log_min_error_statement=panic -c pg_stat_statements.track=none"
+sessiz() { [ "$1" -lt 12 ] || SESSIZ+=" -c log_transaction_sample_rate=0"; [ "$1" -lt 13 ] || SESSIZ+=" -c log_min_duration_sample=-1"; } # settings that came with 12 and 13
 # search_path: a function somebody put into "public" must not be taken for the server's own (CVE-2018-1058)
-pg() { ${PG_ON:-} runuser -u postgres -- env -i PATH="$PATH" LC_ALL=C.UTF-8 HOME=/var/lib/postgresql PGCLIENTENCODING=UTF8 PGAPPNAME=pgdbm-yukselt PGCONNECT_TIMEOUT=10 PGOPTIONS="-c search_path=pg_catalog -c standard_conforming_strings=on ${PGO:-}" "$@"; }
+pg() { ${PG_ON:-} runuser -u postgres -- env -i PATH="$PATH" LC_ALL=C.UTF-8 HOME=/var/lib/postgresql PGCLIENTENCODING=UTF8 PGAPPNAME=pgdbm-yukselt PGCONNECT_TIMEOUT=10 PGOPTIONS="-c search_path=pg_catalog -c standard_conforming_strings=on $SESSIZ ${PGO:-}" "$@"; }
 kaynak_db() { local x=${1//\\/\\\\}; printf "dbname='%s'" "${x//\'/\\\'}"; } # any database name, as a connection string
 # sql <e|y> <db> <psql args>: e = old cluster, y = new cluster
 sql() {
@@ -153,6 +161,8 @@ sql() {
 # Read into a variable before a loop over it: a question that fails in "< <(...)" would only look like "no databases"
 dbler() { local l; l=$(sql "$1" postgres -c "select datname from pg_database where datallowconn order by datname::text collate \"C\"") && [ -n "$l" ] || return 1; printf '%s\n' "$l"; }
 
+# The list breaks off empty while any cluster at all is just being made or removed. Nobody may take that for "it is not running".
+pg_lsclusters() { local s i; for i in 1 2 3 4 5; do s=$(command pg_lsclusters "$@" 2>/dev/null) && break; [ "$i" != 5 ] || return 1; sleep 0.4; done; [ -z "$s" ] || printf '%s\n' "$s"; }
 bul() { # port -> V AD VERI of the running cluster on it
   local s; s=$(pg_lsclusters -h 2>/dev/null | awk -v p="$1" '$3==p && $4 ~ /^online/ {print $1,$2,$6}')
   [ "$(grep -c . <<<"$s")" = 1 ] || return 1
@@ -199,7 +209,7 @@ sembol() {
 uyumlu() { # major, sunucu paketi, liste
   local son w=$A/deb x p v e t once=; son=$(apt-cache "${APT[@]}" madison "postgresql-$1" | awk '/apt\.postgresql\.org/ && !n++{print $3}')
   if [ "$(yukari "$son")" = "$(yukari "$2")" ]; then echo "$3"; return; fi
-  mkdir -p "$w"; chmod 777 "$w"; al() { (cd "$w" && rm -f "$1"_*.deb && apt-get "${APT[@]}" -qq download "$1=$2" >/dev/null 2>&1 && mv "$1"_*.deb "$3"); }
+  mkdir -p "$w"; chown _apt "$w" 2>/dev/null || true; chmod 700 "$w"; al() { (cd "$w" && rm -f "$1"_*.deb && apt-get "${APT[@]}" -qq download "$1=$2" >/dev/null 2>&1 && mv "$1"_*.deb "$3"); }
   al "postgresql-$1" "$2" sec.deb && al "postgresql-$1" "$son" son.deb || { echo "ENGEL Paketler indirilemedi"; return; }
   for x in sec son; do dpkg-deb --fsys-tarfile "$w/$x.deb" | tar -xO "./usr/lib/postgresql/$1/bin/postgres" | sembol d >"$w/$x.sym"; done
   comm -13 "$w/sec.sym" "$w/son.sym" >"$w/eksik"
@@ -233,6 +243,11 @@ dene() {
 # 18.6-1.pgdg24.04+2 -> 18.6 ; 3.7.0+dfsg-3 -> 3.7.0
 yukari() { sed -E 's/^[0-9]+://; s/[-+~].*//' <<<"$1"; }
 
+YUKLERKEN="CHECK kuralları ve hesaplanan kolonlar, satırlar yeni sunucuya yüklenirken yönetici yetkisiyle çalışır; adı geçen fonksiyonlar bu yetkiyle çalıştırılmaz. Sahibi yönetici olmayanı yönetici okumalı, güveniyorsa sahipliğini üstlenmeli. Sahibi zaten yöneticiyse kural yükseltmeden önce kaldırılıp sonra yeniden eklenmeli."
+yukleme_engeli() { # what would stop the load, one line for each database
+  local d x l; l=$(dbler e) || { echo "Veritabanlarının listesi okunamadı"; return 0; }
+  while IFS= read -r d; do x=$(yuklerken e "$d") || { echo "$d: tablo kuralları okunamadı"; continue; }; [ -z "$x" ] || echo "$d: $(tek <<<"$x"). $YUKLERKEN"; done <<<"$l"
+}
 # ---------------------------------------------------------------- pre-check: changes nothing
 k_bilgi() {
   local port=${1:-5432} PGO='-c default_transaction_read_only=on' x
@@ -244,7 +259,7 @@ k_bilgi() {
   [ "$(ps -p 1 -o comm= | xargs)" = systemd ] || bulgu engel "systemd yok" "Uzun işler ve otomatik geri dönüş systemd ile yürür."
   x=$(systemd-detect-virt -c 2>/dev/null || true); case $x in none | wsl | '') ;; *) bulgu engel "Konteyner içinde" "PostgreSQL bir $x konteynerinde çalışıyor; bu sürümde desteklenmiyor." ;; esac
   if pgrep -f '(^|/)(patroni|repmgrd|pg_autoctl)( |$)' >/dev/null; then bulgu engel "Yüksek erişilebilirlik kurulu" "Patroni, repmgr ya da pg_auto_failover çalışıyor; bu sürümde desteklenmiyor."; fi
-  if ! command -v pg_lsclusters >/dev/null || ! bul "$port"; then
+  if ! command -v pg_createcluster >/dev/null || ! bul "$port"; then
     bulgu engel "Cluster bulunamadı" "Bu sunucuda $port portunda çalışan, paketle kurulmuş bir PostgreSQL yok. Docker içindeki ya da elle derlenmiş kurulum desteklenmiyor."; return
   fi
   if ! sql e postgres -c 'select 1' >/dev/null 2>&1; then bulgu engel "Yerel bağlantı kurulamadı" "postgres kullanıcısı sunucunun içinden parolasız (peer) bağlanamıyor. pg_hba.conf'ta 'local all postgres peer' satırı gerekir."; return; fi
@@ -263,13 +278,20 @@ k_bilgi() {
   # what the server itself lacks: an update that is waiting for the programs this job relies on
   x=$(LC_ALL=C apt-get -s -o Debug::NoLocking=1 install --only-upgrade openssh-server sudo needrestart apt systemd libc6 postgresql-common 2>/dev/null | awk '$1=="Inst"{gsub(/[\[\]]/,"",$3); sub(/^\(/,"",$4); if ($2 ~ /^(openssh-server|sudo|needrestart|apt|systemd|libc6|postgresql-common)$/) print $2 " " $3 " → " $4}' | paste -sd, | sed 's/,/, /g' || true)
   [ -z "$x" ] || bulgu uyari "Sunucuda bekleyen sistem güncellemesi var" "$x. Bu programların eski sürümlerinde bilinen güvenlik açıkları olabilir; önce sunucu güncellenmeli (sudo apt upgrade)."
+  # The job closes this server and opens it again. What only waits for that would come up in the middle of the outage.
+  x=$(pg "$B/postgres" -D "$VERI" -c config_file="/etc/postgresql/$V/$AD/postgresql.conf" -C port 2>&1 >/dev/null) ||
+    bulgu engel "Ayar dosyasında hata var" "Sunucu eski değeriyle çalışıyor ama kapanırsa bir daha açılmaz. Önce düzeltilmeli: $(grep -E 'LOG|ERROR|FATAL' <<<"$x" | head -3 | sed -E 's/^.*(LOG|ERROR|FATAL): *//' | maske | paste -sd' ')"
+  x=$(sql e postgres -c "select string_agg('satır '||line_number||': '||error, '; ') from pg_hba_file_rules where error is not null")
+  [ -z "$x" ] || bulgu engel "pg_hba.conf dosyasında hata var" "Sunucu eski kurallarla çalışıyor ama kapanırsa bir daha açılmaz. Önce düzeltilmeli: $x"
+  x=$(sql e postgres -c "select string_agg(name, ', ' order by name) from pg_settings where pending_restart")
+  [ -z "$x" ] || bulgu uyari "Yeniden başlatma bekleyen ayar var" "$x. Dosyadaki yeni değer, yükseltme bu sunucuyu kapatıp açınca devreye girer. Önce sunucuyu uygun bir zamanda yeniden başlatıp denemek daha iyidir."
   x=$(sql e postgres -c 'show server_version_num')
   # CVE-2026-15741: closed in these releases, never for 13 and older
   if [ "$V" -lt 14 ]; then bulgu uyari "Bu sürümün açıkları artık kapatılmıyor" "PostgreSQL $V desteği bitti. CVE-2026-15741 nedeniyle view oluşturabilen bir kullanıcı, taşıma sırasında yönetici yetkisiyle SQL çalıştırabilir. Veritabanında yabancı ya da tanınmayan kullanıcı varsa önce onları kaldır."
   else for d in 140024 150019 160015 170011 180006; do if [ "$((x / 10000))" = "$((d / 10000))" ] && [ "$x" -lt "$d" ]; then
     bulgu uyari "PostgreSQL güncel değil" "CVE-2026-15741 bu sürümde açık: view oluşturabilen bir kullanıcı, taşıma sırasında yönetici yetkisiyle SQL çalıştırabilir. Önce aynı ana sürümün en yeni küçük sürümüne geç; bu ekrandan yapılır."; fi; done; fi
 
-  local d l PGIS=; l=$(dbler e) || son "Veritabanlarının listesi okunamadı"
+  local a d l PGIS=; l=$(dbler e) || son "Veritabanlarının listesi okunamadı"
   while IFS= read -r d; do
     printf 'db\t%s\t%s\n' "$(tek <<<"$d")" "$(sql e "$d" -c "select pg_database_size(oid), pg_encoding_to_char(encoding), datcollate,
       (select count(*) from pg_class c join pg_namespace n on n.oid=c.relnamespace where relkind in ('r','p') and nspname !~ '^pg_' and nspname<>'information_schema'),
@@ -281,6 +303,15 @@ k_bilgi() {
     if [ -n "$x" ] && [ "${x%%.*}" -lt 3 ]; then bulgu engel "PostGIS 2 kullanılıyor" "$d: PostGIS $x. Bu sürüm PostGIS 3 ve üzerini taşır."; fi
     if [ "$(sql e "$d" -c "select count(*) from pg_extension where extname='postgis_topology'")" = 1 ] && [ "$(sql e "$d" -c 'select count(*) from topology.topology')" != 0 ]; then
       bulgu engel "Topology verisi var" "$d: PostGIS topology şemaları ek dönüşüm ister; bu sürümde desteklenmiyor."; fi
+    # what follows is only told: if it can not be read, the rest of the check goes on
+    x=$(eklenti_eski e "$d") || { x=; bulgu bilgi "Eklenti sürümlerine bakılamadı" "$d"; }; if [ -n "$x" ]; then sed "s/^/eklenti$T/" <<<"$x"
+      bulgu uyari "Eklenti, kurulu paketinden eski" "$d: $(awk -F'\t' '{printf "%s%s %s (paket: %s%s)", (NR>1 ? ", " : ""), $1, $2, $3, ($4=="t" ? "" : "; bu sürümden geçiş yolu yok, küçük güncellemede eski sürümünde kalır")}' <<<"$x"). Paket güncellenmiş, veritabanındaki eklenti güncellenmemiş. Geçiş yolu olanlar yükseltmenin sonunda paketin sürümüne çıkarılır."; fi
+    x=$(sql e "$d" -c "select count(*) from pg_proc p join pg_language l on l.oid=prolang where lanname='c' and $EKSIZ and probin in (select probin from pg_proc f join pg_depend on classid='pg_proc'::regclass and objid=f.oid and deptype='e' join pg_extension e on refclassid='pg_extension'::regclass and refobjid=e.oid where extname ~ '^postgis')") || x=0
+    [ "$x" = 0 ] || bulgu bilgi "Eski programlar için PostGIS fonksiyonları var" "$d: PostGIS kitaplığını kullanan $x fonksiyon eklentiye bağlı değil. PostGIS bunları eski programlar çalışsın diye ayrı bir dosyayla (legacy.sql) verir; oldukları gibi taşınır."
+    x=$(olu e "$d") || { x=; bulgu bilgi "Eski PostGIS fonksiyonlarına bakılamadı" "$d"; }; if [ -n "$x" ]; then while IFS=$T read -r a _; do printf 'kalinti\t%s\t%s\n' "$d" "$a"; done <<<"$x"
+      bulgu uyari "Çalışmayan eski PostGIS fonksiyonu var" "$d: $(cut -f1 <<<"$x" | paste -sd';' | sed 's/;/; /g'). Çağırdıkları iç fonksiyon PostGIS'te artık yok; aynı adlı güncel fonksiyonun çağrılmasını da \"is not unique\" hatasıyla engelliyorlar. Yeni ana sürüme geçerken yeni sunucudan kaldırılabilirler."; fi
+    x=$(yuklerken e "$d") || { x=; bulgu uyari "Tablo kurallarına bakılamadı" "$d"; }; [ -z "$x" ] || bulgu uyari "Ana sürüm geçişi için incelenmesi gereken fonksiyon var" "$d: $x. $YUKLERKEN"
+    x=$(yabanci e "$d" m) || { x=; bulgu bilgi "Materialized view'lara bakılamadı" "$d"; }; [ -z "$x" ] || bulgu uyari "Ana sürüm geçişi için güncel olması gereken materialized view var" "$d: $(awk -F'\t' 'NR<9{printf "%s%s (%s)", (NR>1 ? ", " : ""), $1, $2} END{if (NR>8) printf " ve %d view daha", NR-8}' <<<"$x"). Sorgusu yönetici yetkisiyle çalıştırılamayacak bir fonksiyon ya da uzak tablo kullandığı için burada denenemez. İçeriği eskiyse geçiş durur: yükseltmeden hemen önce REFRESH MATERIALIZED VIEW çalıştır. Sonucu her seferinde değişiyorsa (örneğin now()) REFRESH … WITH NO DATA ile boşalt, geçişten sonra doldur."
     x=$(sql e "$d" -c "select string_agg(indexrelid::regclass::text, ', ') from pg_index where not indisvalid"); [ -z "$x" ] || bulgu uyari "Geçersiz index" "$d: $x. Bunlar taşınmaz; gerekliyse önce REINDEX yap."
     if [ "$V" -lt 12 ]; then
       x=$(sql e "$d" -c "select string_agg(c.oid::regclass::text, ', ') from pg_class c join pg_namespace n on n.oid=relnamespace where relhasoids and nspname !~ '^pg_' and nspname<>'information_schema'")
@@ -299,7 +330,10 @@ k_bilgi() {
   x=$(s "select string_agg(datname, ', ') from pg_database where not datallowconn and datname<>'template0'"); [ -z "$x" ] || bulgu engel "Bağlantıya kapalı veritabanı var" "$x. İçi okunamadığı için taşınamaz; önce bağlantıya açılmalı (ALTER DATABASE … ALLOW_CONNECTIONS true) ya da silinmeli."
   x=$(s "select string_agg(spcname, ', ') from pg_tablespace where spcname !~ '^pg_'"); [ -z "$x" ] || bulgu engel "Ayrı tablespace var" "$x. Bu sürümde desteklenmiyor."
   x=$(s "select string_agg(slot_name, ', ') from pg_replication_slots"); [ -z "$x" ] || bulgu uyari "Replication slot var" "$x. Slotlar taşınmaz, kullanan sistem yeniden kurulmalı."
-  x=$(s "select string_agg(l, ', ') from regexp_split_to_table(current_setting('shared_preload_libraries'), '\s*,\s*') l where l not in ('','pg_stat_statements','auto_explain','pg_prewarm','passwordcheck')"); [ -z "$x" ] || bulgu engel "Arka planda çalışan eklenti" "$x. Kendi başına yazabilen eklentiler bu sürümde desteklenmiyor."
+  local KITAPLIK="(select setting from pg_file_settings where name='shared_preload_libraries' order by seqno desc limit 1)" # what it would start with
+  for x in $(s "select l from regexp_split_to_table($KITAPLIK, '[\s,]+') l where l ~ '^[A-Za-z0-9_-]+\$'"); do
+    [ -e "/usr/lib/postgresql/$V/lib/$x.so" ] || bulgu engel "Ayar dosyasındaki kitaplık sunucuda yok" "shared_preload_libraries içindeki $x kurulu değil. Sunucu kapanırsa bir daha açılmaz; önce kurulmalı ya da ayardan çıkarılmalı."; done
+  x=$(s "select string_agg(l, ', ') from (select distinct l from (values (current_setting('shared_preload_libraries')), ($KITAPLIK)) v(k), regexp_split_to_table(k, '\s*,\s*') l) z where l not in ('','pg_stat_statements','auto_explain','pg_prewarm','passwordcheck')"); [ -z "$x" ] || bulgu engel "Arka planda çalışan eklenti" "$x. Kendi başına yazabilen eklentiler bu sürümde desteklenmiyor."
   [ "$(s 'select rolname from pg_roles where oid=10')" = postgres ] || bulgu engel "Kurucu kullanıcı postgres değil" "Bu sürümde desteklenmiyor."
   x=$(s "select string_agg(distinct regexp_replace(sourcefile,'.*/',''), ', ') from pg_file_settings where name='port' and sourcefile !~ '/postgresql\.conf$'"); [ -z "$x" ] || bulgu engel "Port ayarı başka dosyada" "$x içinde. Port yalnız postgresql.conf'ta olmalı."
   [ "$(s "select current_setting('max_wal_senders')::int > 0 and current_setting('wal_level') <> 'minimal'")" = t ] || bulgu engel "Canlı yedek alınamıyor" "max_wal_senders ve wal_level ayarları pg_basebackup için yetmiyor."
@@ -347,7 +381,7 @@ surum_dene() {
 
 # what exactly will happen for one chosen version
 k_plan() {
-  local port=$1 t=$2 m l; [[ $port =~ ^[0-9]{2,5}$ && $t =~ ^[0-9]+\.[0-9]+-[0-9A-Za-z.+~]+$ ]] || son "Geçersiz sürüm"
+  local port=$1 t=$2 m l x; [[ $port =~ ^[0-9]{2,5}$ && $t =~ ^[0-9]+\.[0-9]+-[0-9A-Za-z.+~]+$ ]] || son "Geçersiz sürüm"
   bul "$port" || son "Bu portta çalışan cluster yok"; m=${t%%.*}; [ "$m" -ge "$V" ] || son "Hedef sürüm mevcut sürümden büyük olmalı"
   if [ "$m" = "$V" ]; then
     dpkg --compare-versions "$t" gt "$(dpkg-query -W -f '${Version}' "postgresql-$V")" || son "Hedef sürüm mevcut sürümden büyük olmalı"
@@ -356,11 +390,12 @@ k_plan() {
     [ -z "$l" ] || echo "engel${T}Aynı paketleri kullanan başka cluster var: $l. Paket değişince o da kapanır; bu sürümde desteklenmiyor."
     disk_satir "$m"; printf 'port\t%s\n' "$port"; return
   fi
+  yukleme_engeli | sed "s/^/engel$T/"
   apt_ozel; l=$(uyumlu "$m" "$t" "$(paketler "$m" "$t")"); dene "$l"
   if [ -n "$(pg_lsclusters -h | awk -v m="$m" -v a="$AD" '$1==m && $2!=a')" ] && [ "$(dpkg-query -W -f '${Version}' "postgresql-$m" 2>/dev/null)" != "$t" ]; then
     echo "engel${T}Bu sunucuda başka bir PostgreSQL $m cluster'ı var; paket değişince o da yeniden başlar."; fi
   if [ -n "$(pg_lsclusters -h | awk -v m="$m" -v a="$AD" '$1==m && $2==a')" ]; then hedef_bosalt_mi "$m" || echo "engel${T}Bu sunucuda $m/$AD cluster'ı zaten var. Gerekmiyorsa yönetici şunu çalıştırır: sudo pg_dropcluster $m $AD"; fi
-  disk_satir "$m"
+  disk_satir "$m"; printf 'postgis\t%s\n' "$(yukari "$(sed -n 's/.*-postgis-[0-9]*=//p' <<<"$l" | head -1)")" # the one that will really be installed
   printf 'port\t%s\n' "$(bos_port 5444)"
 }
 disk_satir() {
@@ -375,13 +410,13 @@ baska_is_yok() { # [is]: no other job may be on its way
 }
 
 # ---------------------------------------------------------------- start
-k_baslat() { # port, paket sürümü, prova 0|1, kim (hex), test rolü (hex), test adresi
-  local port=$1 t=$2 prova=$3 kim rol ip=$6 e
-  [[ $prova =~ ^[01]$ && $4 =~ ^([0-9a-f]{2})*$ && $5 =~ ^([0-9a-f]{2})+$ && $ip =~ ^[0-9a-fA-F.:]+$ ]] || son "Geçersiz istek"
+k_baslat() { # port, paket sürümü, prova 0|1, kim (hex), test rolü (hex), test adresi, temizle 0|1
+  local port=$1 t=$2 prova=$3 kim rol ip=$6 temizle=${7:-0} b e
+  [[ $prova =~ ^[01]$ && $temizle =~ ^[01]$ && $4 =~ ^([0-9a-f]{2})*$ && $5 =~ ^([0-9a-f]{2})+$ && $ip =~ ^[0-9a-fA-F.:]+$ ]] || son "Geçersiz istek"
   kim=$(printf "$(sed 's/../\\x&/g' <<<"$4")"); rol=$(printf "$(sed 's/../\\x&/g' <<<"$5")"); [[ $rol != *[\"$'\n']* ]] || son "Geçersiz kullanıcı adı"
   mkdir -p "$KOK"; chmod 711 "$KOK"
   kilit; baska_is_yok
-  e=$(k_bilgi "$port" | awk -F'\t' '$1=="bulgu" && $2=="engel"{print $3}'); [ -z "$e" ] || son "Engel var: $(tek <<<"$e")"
+  b=$(k_bilgi "$port"); e=$(awk -F'\t' '$1=="bulgu" && $2=="engel"{print $3}' <<<"$b"); [ -z "$e" ] || son "Engel var: $(tek <<<"$e")"
   e=$(k_plan "$port" "$t" | awk -F'\t' '$1=="engel"{print $2}'); [ -z "$e" ] || son "Engel var: $(tek <<<"$e")"
   bul "$port"
   IS=$(date +%Y%m%d-%H%M%S) J=$KOK/$IS; mkdir -p "$J/d"; chmod 711 "$J"
@@ -389,7 +424,10 @@ k_baslat() { # port, paket sürümü, prova 0|1, kim (hex), test rolü (hex), te
   fallocate -l 64M "$J/pay" 2>/dev/null || true # given back first when the disk is full
   yaz v "$V"; yaz ad "$AD"; yaz veri "$VERI"; yaz port "$P"; yaz osok "$OSOK"; yaz pv "$t"; yaz yv "${t%%.*}"; yaz yp ""; yaz prova "$([ "${t%%.*}" = "$V" ] && echo 0 || echo "$prova")"; yaz eski_pv "$(dpkg-query -W -f '${Version}' "postgresql-$V")"; yaz kim "$kim"; yaz test_rol "$rol"; yaz test_ip "$ip"
   yaz basladi "$(date +%s)"; yaz sunucu "$(hostname)"; yaz eski "$(sql e postgres -c "select split_part(current_setting('server_version'),' ',1)")"; yaz yeni "$(yukari "$t")"
-  : >"$J/log"; : >"$J/adimlar"; : >"$J/rapor"
+  : >"$J/log"; : >"$J/adimlar"; : >"$J/rapor"; : >"$J/kalinti"
+  sed -n "s/^eklenti$T//p" <<<"$b" >"$J/eklenti"
+  # only what the user has seen and agreed to, and only on a new cluster
+  if [ "$temizle" = 1 ] && [ "${t%%.*}" != "$V" ]; then sed -n "s/^kalinti$T//p" <<<"$b" >"$J/kalinti"; fi; yaz temizle "$([ ! -s "$J/kalinti" ] || echo 1)"
   cat >"$J/GERI-DONUS.txt" <<EOF
 pgdbmanager açılmıyorsa eski PostgreSQL'e dönmek için bu sunucuda şunu çalıştır:
 
@@ -407,6 +445,7 @@ k_devam() { # is: go on after a failure in the preparation; the backup must stil
   [ $(($(date +%s) - $(oku basladi))) -lt 86400 ] || son "İşin yedeği bir günden eski; yeni bir iş başlat"
   kilit; baska_is_yok "$IS"
   sed -i -E "/^[0-9]+${T}(paket|yeni)${T}/d" "$J/adimlar" # the new cluster was taken away, its packages may have changed
+  : >"$J/rapor" # what the failed rehearsal found is looked at anew
   cat "$BETIK" >"$J/betik"; yaz bitti ""; yaz istek ""; fallocate -l 64M "$J/pay" 2>/dev/null || true; acilis_kur; kos hazirla "$IS"
 }
 
@@ -515,13 +554,27 @@ kisitli_hba() { # only postgres from inside; $1 = also the app's login from its 
   { echo 'local all postgres peer'; if [ "${1:-}" = test ]; then echo "host all \"$(oku test_rol)\" $(oku test_ip)/$([[ $(oku test_ip) == *:* ]] && echo 128 || echo 32) md5"; fi; } >"$(yayar pg_hba.conf)"
   chown postgres: "$(yayar pg_hba.conf)"; chmod 640 "$(yayar pg_hba.conf)"
 }
+# where the data of the new cluster is now: the admin may have moved it since
+yeni_yeri() { local v; v=$(pg_conftool -s "$YV" "$AD" show data_directory 2>/dev/null || true); echo "${v:-$(yeni_veri "$YV")}"; }
+# The new server must never hold up the way back. Asked to stop while it recovers on a full disk it may not end at
+# all, and "systemctl stop" would wait an hour for it. So: a while for a proper end, then at once, then by force.
+yeni_durdur() { # saniye: how long for a proper end; 0 = nobody has worked in it
+  local v p b="postgresql@$YV-$AD.service"; v=$(yeni_yeri); p=$(head -1 "$v/postmaster.pid" 2>/dev/null || true); [[ $p =~ ^[0-9]+$ ]] || { timeout 60 systemctl stop "$b" 2>/dev/null || true; return 0; }
+  suruyor() { [ -d "/proc/$p" ] && [ "$(stat -c %U "/proc/$p" 2>/dev/null)" = postgres ]; }
+  [ "$1" = 0 ] || ! suruyor || pg "$YB/pg_ctl" -D "$v" -m fast -w -t "$1" stop >/dev/null 2>&1 || true
+  ! suruyor || pg "$YB/pg_ctl" -D "$v" -m immediate -w -t 20 stop >/dev/null 2>&1 || true
+  if suruyor; then log "Yeni sunucu kapanmadı, zorla sonlandırılıyor"; systemctl kill -s KILL "$b" 2>/dev/null || true; kill -KILL "$p" 2>/dev/null || true; for _ in {1..50}; do suruyor || break; sleep 0.2; done; fi
+  timeout 60 systemctl stop "$b" 2>/dev/null || true
+}
 yeni_sil() { # our own new cluster, as long as nobody ever worked in it
   local k=/etc/postgresql/${YV:?}/${AD:?} v; [ "$V" != "$YV" ] && [ -z "$(oku acildi)" ] || return 0
   [ "$(cat "$k/pgdbm-yukselt" 2>/dev/null)" = "$IS" ] || [ "$(oku olusuyor)" = 1 ] || return 0
-  v=$(yeni_veri "$YV"); pg_dropcluster --stop "$YV" "$AD" 2>&1 | gunluk || true
+  yeni_durdur 0; v=$(yeni_veri "$YV"); pg_dropcluster --stop "$YV" "$AD" 2>&1 | gunluk || true
   rm -rf "$k" "$v" 2>/dev/null || find "$v" -mindepth 1 -delete || log "$v silinemedi" # a mount point can only be emptied
   systemctl reset-failed "postgresql@$YV-$AD" 2>/dev/null || true; yaz olusuyor "" # also what a creation cut short has left
 }
+# a value as it is written between the quotes of a settings file, on one line and without a tab; the quote itself is left
+kacir() { echo "replace(replace(replace($1, chr(92), chr(92)||chr(92)), chr(9), chr(92)||'t'), chr(10), chr(92)||'n')"; }
 yeni_ac() { # an empty new cluster, local only, with the old locale and the old settings that still exist
   local enc col cty x d k
   k=/etc/postgresql/${YV:?}/${AD:?}
@@ -542,13 +595,16 @@ yeni_ac() { # an empty new cluster, local only, with the old locale and the old 
   while IFS= read -r x; do [ -z "$x" ] || [ ! -f "$VERI/$x" ] || install -D -p -o postgres -g postgres -m 600 "$VERI/$x" "$k/$x"; done <<<"$x"
   for x in environment pg_ctl.conf; do [ ! -f "/etc/postgresql/$V/$AD/$x" ] || cp -p "/etc/postgresql/$V/$AD/$x" "$(yayar "$x")"; done
   pg_conftool "$YV" "$AD" set listen_addresses localhost; calis "Yeni sunucu açılamadı" pg_ctlcluster "$YV" "$AD" start
-  # settings written in the old config files; what the new version does not know is reported, not copied
-  sql e postgres -c "select distinct on (name) name, setting from pg_file_settings where error is null and name not in
-    ('port','listen_addresses','data_directory','hba_file','ident_file','external_pid_file','cluster_name','unix_socket_directories','stats_temp_directory','archive_mode','archive_command','archive_library','restore_command','primary_conninfo','primary_slot_name')
-    order by name, seqno desc" >"$J/eski-ayarlar"
+  # settings written in the old config files; what the new version does not know is reported, not copied. A value that
+  # the server has not taken yet (it needs a restart) is not what it runs with: the one in use goes along. The third
+  # column is what waits. "=" in front of both: read would take two tabs in a row for one. SESSIZ= : not our own settings
+  SESSIZ= sql e postgres -c "select * from (select distinct on (f.name) f.name, '='||$(kacir "case when f.error is null then f.setting else current_setting(s.name) end"), case when f.error is not null then '='||$(kacir f.setting) end from pg_file_settings f left join pg_settings s on lower(s.name)=lower(f.name) where f.error is null or s.name is not null order by f.name, f.seqno desc) a
+    union all select name, '='||$(kacir 'current_setting(name)'), '-' from pg_settings s where pending_restart and not exists (select from pg_file_settings f where lower(f.name)=lower(s.name)) order by 1" |
+    { grep -viE "^(port|listen_addresses|data_directory|hba_file|ident_file|external_pid_file|cluster_name|unix_socket_directories|stats_temp_directory|archive_mode|archive_command|archive_library|restore_command|primary_conninfo|primary_slot_name)$T" || true; } >"$J/eski-ayarlar"
   sql y postgres -c 'select name from pg_settings' | sort >"$J/yeni-adlar"
-  : >"$J/ayar-raporu"
-  while IFS=$T read -r x k; do
+  : >"$J/ayar-raporu"; : >"$J/ayar-bekleyen"
+  while IFS=$T read -r x k d; do k=${k#=}
+    [ -z "$d" ] || printf '%s\t%s, sunucu %s ile çalışıyor; yeni sunucuda da çalışan değer geçerli\n' "$x" "$([ "$d" = - ] && echo 'dosyadan kaldırılmış' || echo "dosyada ${d#=} yazıyor")" "$k" >>"$J/ayar-bekleyen"
     if grep -qx "${x,,}" <(tr 'A-Z' 'a-z' <"$J/yeni-adlar") || [[ $x == *.* ]]; then echo "$x = '${k//\'/\'\'}'"; else echo "$x = $k" >>"$J/ayar-raporu"; fi
   done <"$J/eski-ayarlar" >"$(yayar conf.d/pgdbm-eski-ayarlar.conf)"
   # newer versions warn at every login with an md5 password: the clients would see something they never saw
@@ -571,9 +627,123 @@ db_dok() { # db, klasör
   rm -rf "$2/$(klasor "$1")"
   calis "$1 veritabanı dökülemedi" pg "$YB/pg_dump" -h "$OSOK" -p "$P" -d "$(kaynak_db "$1")" -Fd -j "$N" "$(sikistir)" --create --no-subscriptions ${SNAP:+--snapshot="$SNAP"} -f "$2/$(klasor "$1")"
 }
-db_yukle() { # --clean --create makes postgres and template1 anew too, so what was put in them comes along
-  local m=postgres; [ "$1" != postgres ] || m=template1
+bos_db() { # e|y, db: an empty database beside the real ones, to try something in. In the same order of letters: the bounds of a partition may depend on it
+  local v=$V k; [ "$1" = e ] || v=$YV; k="'libc', null"; if [ "$v" -ge 17 ]; then k="datlocprovider, datlocale"; elif [ "$v" -ge 15 ]; then k="datlocprovider, daticulocale"; fi
+  k=$(sql "$1" "$2" -c "select format('encoding %L lc_collate %L lc_ctype %L', pg_encoding_to_char(encoding), datcollate, datctype) || case when $YV < 15 then '' when s='i' then format(' locale_provider icu icu_locale %L', l) when s='b' then format(' locale_provider builtin builtin_locale %L', l) else ' locale_provider libc' end
+    from (select d.*, x.* from pg_database d, lateral (select $k) x(s, l) where datname=current_database()) q")
+  sql y postgres -c 'drop database if exists pgdbm_ref' 2>/dev/null; sql y postgres -c "create database pgdbm_ref template template0 $k"
+}
+db_yukle() {
+  # what the rows run while they are loaded: looked at in the dump itself, which nobody can change any more
+  local x m=postgres; bos_db e "$1"
+  calis "$1 veritabanının yapısı yeni sürüme yüklenemedi" pg "$YB/pg_restore" -h "$YSOK" -p "$YP" -d pgdbm_ref --section=pre-data --exit-on-error "$2/$(klasor "$1")"
+  x=$(yuklerken y pgdbm_ref) || hata "$1: tablo kuralları okunamadı"; [ -z "$x" ] || hata "$1: $(tek <<<"$x"). $YUKLERKEN"; sql y postgres -c 'drop database pgdbm_ref'
+  # --clean --create makes postgres and template1 anew too, so what was put in them comes along
+  [ "$1" != postgres ] || m=template1
   calis "$1 veritabanı yeni sürüme yüklenemedi" pg "$YB/pg_restore" -h "$YSOK" -p "$YP" -d "$m" --clean --if-exists --create --exit-on-error -j "$N" "$2/$(klasor "$1")"
+}
+
+# ---------------------------------------------------------------- extensions and what an old PostGIS left behind
+# May this function (p) run with the rights of postgres, called from something a mere owner wrote? The ones of an
+# admin may, but not a loose one in C: that is a part of an extension put in by hand, dblink for one. Of PostgreSQL's own and of the extensions only those that can do nothing but compute: some of the
+# others run a query that they are given as text, or reach files and other servers.
+# Belonging to an extension proves nothing by itself: the owner of an extension can add a function of his own to it.
+# And one that is written in SQL calls others by name: whoever may put a function of the same name beside it, with
+# types that fit better, would be the one that is called. Then only those in C are left, which call nothing by name.
+GUVENLI="(exists (select from pg_roles where oid=p.proowner and rolsuper) and case
+  when p.oid>=16384 and not exists (select from pg_depend where classid='pg_proc'::regclass and objid=p.oid and deptype='e') and not exists (select from pg_language where oid=p.prolang and lanname in ('c','internal')) then true
+  when p.provolatile='i' and (p.oid<16384 or exists (select from pg_language where oid=p.prolang and lanname in ('c','internal')) or not exists (select from pg_proc w join pg_roles on pg_roles.oid=w.proowner and not rolsuper
+    where w.pronamespace=p.pronamespace and exists (select from pg_proc x join pg_depend on classid='pg_proc'::regclass and objid=x.oid and deptype='e' where x.pronamespace=w.pronamespace and x.proname=w.proname))) then true
+  when p.oid<16384 and p.provolatile='s' and p.proname !~ '^pg_|^lo_|^txid_current$|xml' then true
+  else p.proname in ('random','clock_timestamp','timeofday','gen_random_uuid','uuidv4','uuidv7','uuid_generate_v1','uuid_generate_v4','bernoulli','system','xml','xml_is_well_formed','pg_typeof','pg_column_size','pg_column_compression','pg_collation_for','pg_client_encoding','pg_input_is_valid',
+    'unaccent','st_generatepoints','st_clusterkmeans','_raster_constraint_pixel_types','_raster_constraint_nodata_values','_raster_constraint_out_db') end)"
+# the functions (o) that stored expressions call, by name or behind an operator: table with a column t of their text
+# $2: a column of that table to keep them apart by
+kullanilan() { local k=${2:+$2, }; echo "select distinct $k(regexp_matches(t, ':(?:funcid|opfuncid|aggfnoid|winfnoid|tsmhandler) ([1-9][0-9]*)', 'g'))[1]::oid o from $1 union select ${k}oprcode::oid from (select distinct $k(regexp_matches(t, ':opno ([1-9][0-9]*)', 'g'))[1]::oid n from $1) z join pg_operator on pg_operator.oid=n"; }
+# e|y, db: CHECK rules, computed columns and the keys of partitions are worked out while the rows are loaded, by
+# whoever loads them: postgres. So none of them may call a function that GUVENLI does not let through. (A rule that is
+# not validated is added after the rows and looks at none of them.)
+yuklerken() {
+  local v=$V q; [ "$1" = e ] || v=$YV
+  q="with k as (select case when conrelid<>0 then conrelid::regclass::text else format_type(contypid, null) end yer, conbin::text t from pg_constraint where contype='c' and convalidated union all select partrelid::regclass::text, partexprs::text from pg_partitioned_table where partexprs is not null"
+  [ "$v" -lt 12 ] || q+=" union all select adrelid::regclass::text, adbin::text from pg_attrdef join pg_attribute on attrelid=adrelid and attnum=adnum where attgenerated<>''"
+  sql "$1" "$2" -c "set search_path=pg_catalog; $q), f as ($(kullanilan k))
+    select string_agg(format('%s → %I.%I (sahibi %s)', (select min(yer) from k where t ~ (' '||o||' ') or exists (select from pg_operator w where w.oprcode=o and t ~ (':opno '||w.oid||' '))), nspname, proname, pg_get_userbyid(proowner)), ', ' order by s) filter (where s<9) || case when count(*)>8 then format(' ve %s fonksiyon daha', count(*)-8) else '' end
+    from (select p.oid o, nspname, proname, proowner, row_number() over (order by nspname, proname, p.oid) s from f join pg_proc p on p.oid=f.o join pg_namespace n on n.oid=pronamespace where not $GUVENLI) q"
+}
+
+EKSIZ="not exists (select from pg_depend where classid='pg_proc'::regclass and objid=p.oid and deptype='e')" # a function of no extension
+eklenti_eski() { # e|y, db: name, version in the database, newer version of the installed package, is there a way; those first that others build upon
+  sql "$1" "$2" -c "with recursive r(e, o) as (select oid, oid from pg_extension union select e, refobjid from r join pg_depend on classid='pg_extension'::regclass and objid=o and refclassid='pg_extension'::regclass),
+    v as (select x.oid, extname, extversion, default_version, string_to_array(substring(extversion from '^(?:[0-9]+[.])*[0-9]+'), '.')::numeric[] a, string_to_array(substring(default_version from '^(?:[0-9]+[.])*[0-9]+'), '.')::numeric[] b from pg_extension x join pg_available_extensions on name=extname)
+    select extname, extversion, default_version, exists (select from pg_extension_update_paths(extname) where source=extversion and target=default_version and path is not null) from v where b > a order by (select count(*) from r where e=v.oid), extname"
+}
+# The update script of PostGIS drops and renames functions by their signature, also those that do not belong to it:
+# the ones of its legacy.sql, there for old programs, and with them the views that use them. So every function of no
+# extension steps aside meanwhile, and afterwards nothing beside the extensions may be different. Operators too: the
+# script runs with the rights of postgres in a schema where others may be allowed to plant things, so it finds none,
+# and nobody adds one meanwhile. One transaction for each database: on any trouble it stays as it was, and that is
+# told, not a failure of the job. After a minor update only to a version the old packages had as well (see baslat):
+# "geri" puts those back, and an extension can not be taken back.
+eklenti_sql() { # major, names
+  local k x ad="case tur when 'operator' then oid::regoperator::text else oid::regprocedure::text end"; k=$(V=14 uyarla "$1" "$KATALOG"); echo "begin read write; set local lock_timeout='10s'; set local statement_timeout=0;"; echo "${k%%$'\n'*}"; k=${k#*$'\n'}
+  resim() { printf 'create temp table %s(a,b,c) on commit drop as %s\n' "$1" "$k"; echo "insert into $1 select 'view metni', c.oid::regclass::text, md5(pg_get_viewdef(c.oid)) from pg_class c join pg_namespace n on n.oid=relnamespace where relkind in ('v','m') and nspname !~ '^pg_' and nspname<>'information_schema' and not exists (select from pg_depend where classid='pg_class'::regclass and objid=c.oid and deptype='e');"; }
+  echo "lock table pg_proc, pg_operator in share row exclusive mode;"; resim pgdbm_once
+  V=14 uyarla "$1" "create temp table pgdbm_yer on commit drop as select x.*, nspname from (
+      select oid, pronamespace ns, 'pg_proc'::regclass k, case prokind when 'a' then 'aggregate' when 'p' then 'procedure' else 'function' end tur, proowner sahip from pg_proc union all select oid, oprnamespace, 'pg_operator'::regclass, 'operator', oprowner from pg_operator) x join pg_namespace n on n.oid=ns
+    where nspname !~ '^pg_' and nspname<>'information_schema' and ns in (select extnamespace from pg_extension) and not exists (select from pg_depend where classid=k and objid=x.oid and (deptype='i' or deptype='e' and (select rolsuper from pg_roles where oid=sahip)))"
+  # a schema of its own for each: two of them may hold a function of the same name
+  echo "do \$\$ declare r record; begin for r in select distinct ns from pgdbm_yer loop execute format('create schema pgdbm_bekleyen_%s', r.ns); end loop;
+    for r in select tur, $ad ad, ns from pgdbm_yer loop execute format('alter %s %s set schema pgdbm_bekleyen_%s', r.tur, r.ad, r.ns); end loop; end \$\$;"
+  while IFS= read -r x; do echo "alter extension \"${x//\"/\"\"}\" update;"; done <<<"$2"
+  echo "do \$\$ declare r record; begin for r in select tur, $ad ad, nspname from pgdbm_yer loop execute format('alter %s %s set schema %I', r.tur, r.ad, r.nspname); end loop;
+    for r in select distinct ns from pgdbm_yer loop execute format('drop schema pgdbm_bekleyen_%s', r.ns); end loop; end \$\$;"
+  resim pgdbm_sonra
+  echo "do \$\$ declare x text; begin select string_agg(a||' '||b, ', ') into x from (select distinct a, b from ((table pgdbm_once except table pgdbm_sonra) union all (table pgdbm_sonra except table pgdbm_once)) q order by 1, 2 limit 5) z;
+    if x is not null then raise exception 'güncelleme eklenti dışındaki nesneleri de değiştiriyor: %', x; end if; end \$\$; commit;"
+}
+eklentiler_guncelle() { # e|y
+  local d l x a v b v1 v2 yol n= k= t=$1 m=$V; [ "$t" = e ] || m=$YV; l=$(dbler "$t") || { log "Eklentilere bakılamadı"; return 0; }
+  while IFS= read -r d <&3; do
+    x=$(eklenti_eski "$t" "$d") || { k+="${k:+, }$d: sürümler okunamadı"; printf 'beklenen\t%s\teklenti güncellenemedi\t-\teklenti sürümleri okunamadı; eklentiler oldukları gibi çalışıyor\n' "$d" >>"$J/rapor"; continue; }; [ -n "$x" ] || continue
+    [ "$t" = y ] || x=$(awk -F'\t' -v OFS='\t' 'FILENAME!="-"{h[$1 FS $3]; next} $4=="t" && !(($1 FS $3) in h){$4="yeni"} 1' <(cat "$J/eklenti" 2>/dev/null) - <<<"$x")
+    a=$(awk -F'\t' '$4=="t"{print $1}' <<<"$x"); v=
+    if [ -n "$a" ]; then eklenti_sql "$m" "$a" | sql "$t" "$d" -f - >"$J/cikti" 2>&1 || { v=$(grep -m1 -iE 'error|hata|fatal' "$J/cikti" | sed -E 's/^psql:[^ ]* //; s/^[^:]*(ERROR|HATA|FATAL|ÖLÜMCÜL)[^:]*: *//' | maske | cut -c1-300 || true); v=${v:-bilinmeyen hata}; }; gunluk <"$J/cikti"; fi
+    while IFS=$T read -r a v1 v2 yol; do
+      case $yol in t) b=$v ;; yeni) b="Bu sürüm yeni PostgreSQL paketiyle geldi; geri dönüş yolu kapanmasın diye şimdi güncellenmedi, bir sonraki yükseltmede güncellenir" ;; *) b="Pakette bu sürümden yenisine geçiş yolu yok" ;; esac
+      if [ -z "$b" ]; then n+="${n:+, }$d: $a $v1 → $v2"; printf 'beklenen\t%s\teklenti sürümü\t%s\teski: %s  |  yeni: %s (kurulu paketin sürümüne çıkarıldı)\n' "$d" "$a" "$v1" "$v2"
+      else k+="${k:+, }$d: $a $v1"; printf 'beklenen\t%s\teklenti güncellenemedi\t%s\t%s sürümünde kaldı, paket %s. %s\n' "$d" "$a" "$v1" "$v2" "$(tek <<<"$b")"; fi; done <<<"$x" >>"$J/rapor"
+  done 3<<<"$l"
+  [ -z "$n" ] || log "Eklentiler paketin sürümüne çıkarıldı: $n"; [ -z "$k" ] || log "UYARI: eklenti güncellenemedi, eski sürümüyle çalışmayı sürdürüyor: $k"; yaz eklenti "$n"; yaz eklenti_kaldi "$k"
+}
+# Functions of an old PostGIS that can not run any more: what they call exists in no schema. Whoever calls one gets an
+# error, and so does whoever calls the living function of the same name ("is not unique"). Nothing may depend on them.
+olu() { sql "$1" "$2" -c 'set check_function_bodies = on' -c "$OLU" -c "select x from unnest(string_to_array(current_setting('pgdbm.olu'), E'\n')) x where x<>'' order by x collate \"C\""; } # e|y, db: name, schema and name as in a dump
+OLU=$(cat <<'SQL'
+do $$ declare r record; yol text; x text := ''; begin
+  select string_agg(quote_ident(nspname), ',' order by nspname) into yol from pg_namespace where nspname !~ '^pg_' and nspname <> 'information_schema';
+  for r in select p.oid, concat_ws(E'\t', format('%I.%I(%s)', nspname, proname, oidvectortypes(proargtypes)), nspname, proname||'('||oidvectortypes(proargtypes)||')') ad
+    from pg_proc p join pg_namespace n on n.oid=pronamespace join pg_language l on l.oid=prolang
+    where lanname='sql' and nspname !~ '^pg_' and not exists (select from pg_depend where classid='pg_proc'::regclass and objid=p.oid and deptype in ('e','i')) and not exists (select from pg_depend where refclassid='pg_proc'::regclass and refobjid=p.oid)
+      and exists (select from pg_proc f join pg_depend on classid='pg_proc'::regclass and objid=f.oid and deptype='e' join pg_extension e on refclassid='pg_extension'::regclass and refobjid=e.oid where extname ~ '^postgis' and f.proname=p.proname and f.pronamespace=p.pronamespace)
+  loop begin -- only looked at, never run; the search path goes back by itself when it fails
+    perform set_config('search_path', yol||',pg_catalog', true); perform pg_catalog.fmgr_sql_validator(r.oid); perform pg_catalog.set_config('search_path', 'pg_catalog', true);
+  exception when undefined_function then x := x||r.ad||E'\n'; when others then null; end; end loop;
+  perform set_config('pgdbm.olu', x, false); end $$
+SQL
+)
+temizle() { # db, folder of its dump: after the comparison, so that everything else is known to be the same
+  local d=$1 w=$J/dogrula/$(klasor "$1") g=$J/kaldirilan/$(klasor "$1").sql l x
+  l=$(comm -12 <(D=$d awk -F'\t' '$1==ENVIRON["D"]{print $2}' "$J/kalinti" | sort) <(olu y "$d" | cut -f1 | sort)); [ -n "$l" ] || return 0
+  # the way back for each of them, with owner and rights, out of the dump
+  mkdir -p "$J/kaldirilan"; olu y "$d" | grep -F -f <(sed "s/\$/$T/" <<<"$l") | awk -F'\t' '{print " FUNCTION " $2 " " $3 " "; print " " $2 " FUNCTION " $3 " "}' >"$w/adlar"
+  pg "$YB/pg_restore" -l "$2/$(klasor "$d")" | grep -F -f "$w/adlar" >"$w/liste"; chown postgres: "$w/liste"; pg "$YB/pg_restore" -L "$w/liste" -f - "$2/$(klasor "$d")" >"$g"
+  calis "$d: çalışmayan eski fonksiyonlar kaldırılamadı" sql y "$d" -c "drop function $(paste -sd, <<<"$l")"
+  katalog y "$d" | sort >"$w/kat.z"
+  awk -F'\t' 'NR==FNR{a[$0]; next} !($1 ~ /fonksiyon$/ && $2 in a)' <(echo "$l") "$w/kat.y" | cmp -s - "$w/kat.z" || hata "$d: çalışmayan fonksiyonlar kaldırılırken başka nesneler de değişti"
+  { echo 'begin;'; cat "$g"; V=14 uyarla "$YV" "$KATALOG"; echo 'rollback;'; } | sql y "$d" -f - 2>"$J/cikti" | grep . | sort | cmp -s - "$w/kat.y" || { gunluk <"$J/cikti"; hata "$d: kaldırılan fonksiyonların geri yükleme dosyası denemeden geçmedi"; }
+  while IFS= read -r x; do printf 'beklenen\t%s\tkaldırılan fonksiyon\t%s\tçalışmıyordu: çağırdığı iç fonksiyon PostGIS'"'"'te yok. Geri yükleme dosyası: %s\n' "$d" "$x" "$g"; done <<<"$l" >>"$R"
+  log "$d: çalışmayan $(grep -c . <<<"$l") eski fonksiyon yeni sunucudan kaldırıldı"
 }
 
 # ---------------------------------------------------------------- comparing: facts that mean the same in every version
@@ -584,6 +754,7 @@ uyarla() { # major, query
   [ "$1" -ge 11 ] || { q=${q//prokind/"case when proisagg then 'a' when proiswindow then 'w' else 'f' end"}; q=${q//pubtruncate/false}; }
   if [ "$1" -ge 17 ]; then q=${q//SAGLAYICI/"datlocprovider::text||coalesce('/'||datlocale,'')"}
   elif [ "$1" -ge 15 ]; then q=${q//SAGLAYICI/"datlocprovider::text||coalesce('/'||daticulocale,'')"}; else q=${q//SAGLAYICI/"'c'"}; fi
+  [ "$1" -lt 11 ] || q="set jit = off; $q" # these are small tables, and compiling took 3 s where reading takes 0.2
   # rights on settings came with 15, options of a membership with 16: compared when both sides know them
   if [ "$V" -ge 15 ]; then q+="union all select 'yetki:ayar', parname, (select string_agg(format('%s:%s%s', pg_get_userbyid(grantee), privilege_type, case when is_grantable then '*' else '' end), ' ' order by pg_get_userbyid(grantee), privilege_type) from aclexplode(paracl)) from pg_parameter_acl"$'\n'; fi
   if [ "$V" -ge 16 ]; then q+="union all select 'üyelik seçeneği', r.rolname||' → '||m.rolname||' ('||g.rolname||')', concat_ws(' ', inherit_option, set_option, admin_option) from pg_auth_members a join pg_authid r on r.oid=roleid join pg_authid m on m.oid=member join pg_authid g on g.oid=grantor where m.rolname !~ '^pg_'"$'\n'; fi
@@ -657,6 +828,7 @@ SQL
 # A name can hold a line break. The commands made below are read line by line, so none may get through.
 satir_sonu() { printf "translate(%s, E'\\\\n\\\\r', '  ')" "$1"; }
 # Writes one query per table: exact row count and a sum of md5 over all rows, in any order.
+# Of a table of an extension only the rows added later count: the extension brings its own.
 # Floats go through their binary form; date, bytea and money texts are pinned by the session settings.
 OZET_URET=$(cat <<'SQL'
 set search_path = pg_catalog;
@@ -667,9 +839,11 @@ with k as (select c.oid, relkind, format('%I.%I', nspname, relname) ad, pg_total
 s as (select k.*, 'ROW('||coalesce((select string_agg(case when atttypid=700 then format('encode(float4send(%I),''hex'')',attname) when atttypid=701 then format('encode(float8send(%I),''hex'')',attname)
       when atttypid in (1021,1022) then format('encode(array_send(%I),''hex'')',attname) else quote_ident(attname) end, ',' order by attnum) from pg_attribute where attrelid=k.oid and attnum>0 and not attisdropped),'')||')::text' satir from k where not ek or kosul is not null)
 select boy||E'\t'||translate(format('select %L, %L, count(*), coalesce(sum((''x''||left(h,16))::bit(64)::bigint::numeric),0)||''/''||coalesce(sum((''x''||right(h,16))::bit(64)::bigint::numeric),0) from (select md5(%s) h from only %s %s) s;',
-  case relkind when 'm' then 'matview' else 'satır' end, ad, satir, ad, coalesce(kosul,'')), E'\n\r', '  ') from s order by boy desc;
+  case when relkind='m' then 'matview' when ek then 'eklenti satırı' else 'satır' end, ad, satir, ad, coalesce(kosul,'')), E'\n\r', '  ') from s order by boy desc;
 SQL
 )
+# a table of the open server may be a view of the same name a moment later (as in CVE-2024-7348): then it is not read
+YALNIZ_TABLO="do \$\$ begin if exists (select from pg_catalog.pg_settings where name='restrict_nonsystem_relation_kind') then perform pg_catalog.set_config('restrict_nonsystem_relation_kind', 'view, foreign-table', false); end if; end \$\$;"
 OZET_BAS="set search_path=pg_catalog; set timezone='UTC'; set datestyle='ISO, YMD'; set intervalstyle='postgres'; set bytea_output='hex'; set extra_float_digits=1; set lc_monetary='C'; set row_security=off; set statement_timeout=0; set max_parallel_workers_per_gather=4;"
 
 # karsilastir <db> <eski çıktı> <yeni çıktı> : key = first two fields, rest = value
@@ -683,42 +857,81 @@ karsilastir() {
 }
 # A dump carries the query of a materialized view and fills it anew. So rows that were out of date on the old
 # server are fresh on the new one. That is the one difference with a reason; each view has to prove it.
-# Their query may call functions. The ones of postgres and of extensions are run here, nobody else's.
-mview_guvenli() { # db, 'ad'::regclass
-  [ "$(sql e "$1" -c "with recursive r(oid) as (select $2::oid union select p.refobjid from r join pg_rewrite q on q.ev_class=r.oid join pg_depend p on p.classid='pg_rewrite'::regclass and p.objid=q.oid and p.refclassid='pg_class'::regclass and p.refobjid<>r.oid),
-    b as (select distinct p.refclassid k, p.refobjid o from r join pg_rewrite q on q.ev_class=r.oid join pg_depend p on p.classid='pg_rewrite'::regclass and p.objid=q.oid where p.refobjid>=16384),
-    s as (select k, o, proowner sahip from b join pg_proc x on k='pg_proc'::regclass and x.oid=o union all select k, o, oprowner from b join pg_operator x on k='pg_operator'::regclass and x.oid=o union all select k, o, typowner from b join pg_type x on k='pg_type'::regclass and x.oid=o and typtype='d')
-    select count(*) from s join pg_roles u on u.oid=sahip where not rolsuper and not exists (select from pg_depend e where e.classid=k and e.objid=o and e.deptype='e')")" = 0 ]
+# Their query may call functions, and it would run here with the rights of postgres: see GUVENLI.
+yabanci() { # e|y, db, kind (m, v or both), 'ad'::regclass: views whose query we must not run, and because of what. No line = may be run
+  sql "$1" "$2" -c "set search_path=pg_catalog; with recursive r(kok, oid) as (select oid, oid from pg_class where relkind = any ('{${3:0:1},${3: -1}}') and relispopulated and relnamespace::regnamespace::text !~ '^pg_|^information_schema$' ${4:+and oid=$4} union select kok, p.refobjid from r join pg_rewrite q on q.ev_class=r.oid join pg_depend p on p.classid='pg_rewrite'::regclass and p.objid=q.oid and p.refclassid='pg_class'::regclass and p.refobjid<>r.oid),
+    k as (select kok, ev_action::text t from r join pg_rewrite q on q.ev_class=r.oid union all select 0, conbin::text from pg_constraint where contypid<>0), f as ($(kullanilan k kok)),
+    n as (select kok, coalesce(format('%I.%I', nspname, proname), 'silinmiş fonksiyon') ad from f left join pg_proc p on p.oid=f.o left join pg_namespace n on n.oid=pronamespace where not coalesce($GUVENLI, false) union select kok, format('uzak tablo %s', c.oid::regclass) from r join pg_class c on c.oid=r.oid where relkind='f')
+    select translate(format('%I.%I', nspname, relname), E'\\n\\r\\t', '   '), translate(string_agg(distinct ad, ', '), E'\\n\\r\\t', '   ') from n, pg_class c join pg_namespace s on s.oid=relnamespace where c.oid in (select kok from r) and n.kok in (0, c.oid) group by 1 order by 1"
 }
 mview_neden() { # db, w: turns the "mview" lines of $R into "beklenen" or "fark"
-  local d=$1 w=$2 ad satir def e y k kim; grep -a '^mview' "$R" >"$w/mview" || return 0; sed -i '/^mview/d' "$R"
-  ozet_al() { { [ "$1" = y ] || echo "$bas"; echo "$OZET_BAS"; printf '%s\n' "$2"; } >"$w/mview.sql"; sql "$1" "$d" -f - <"$w/mview.sql" 2>>"$w/mview.hata" | cut -f3- | tr '\t' ' '; }
+  local d=$1 w=$2 ad satir def e y k kim reg; grep -a '^mview' "$R" >"$w/mview" || return 0; sed -i '/^mview/d' "$R"
+  ozet_al() { { echo "$OZET_BAS"; printf '%s\n' "$2"; } >"$w/mview.sql"; sql "$1" "$d" -f - <"$w/mview.sql" 2>>"$w/mview.hata" | cut -f3- | tr '\t' ' '; }
   while IFS=$T read -r _ _ _ ad _; do
     satir=$(grep -aF "from only $ad " "$w/sorgu" | grep -a "'matview'" | head -1); satir=${satir#*"$T"}
     def=$(sql y "$d" -c "set search_path=pg_catalog; select rtrim(pg_get_viewdef('${ad//\'/\'\'}'::regclass), ';')")
-    k=$(ozet_al y "$satir"); satir=${satir/"from only $ad "/"from ($def) t "}; e= y= kim=
-    if mview_guvenli "$d" "'${ad//\'/\'\'}'::regclass"; then e=$(ozet_al e "$satir" || true); y=$(ozet_al y "$satir" || true); else kim=" (sorgusu yönetici olmayan bir kullanıcının fonksiyonunu çağırdığı için burada denenmedi)"; fi
+    k=$(ozet_al y "$satir"); satir=${satir/"from only $ad "/"from ($def) t "}; e= y= kim= reg="'${ad//\'/\'\'}'::regclass"
+    # in a rehearsal the old server is open: what was looked at could be another view a moment later, so nothing is run there
+    if kim=$(yabanci y "$d" m "$reg" && yabanci e "$d" m "$reg") && [ -z "$kim" ]; then y=$(ozet_al y "$satir" || true); [ -n "${SNAP:-}" ] || e=$(ozet_al e "$satir" || true); else kim=" (sorgusu burada denenemedi, çünkü yönetici olarak çalıştırılamaz: $(cut -f2 <<<"$kim" | sort -u | paste -sd, | sed 's/,/, /g'))"; fi
     if [ -n "$e" ] && [ "$e" = "$k" ]; then k="beklenen${T}Eski sunucudaki içeriği güncel değildi; taşınırken sorgusu yeniden çalıştı ve güncellendi"
     elif [ -n "$y" ] && [ "$y" != "$k" ]; then k="beklenen${T}Sorgusu her çalıştığında başka sonuç veriyor (örneğin now()); içeriği taşıma anında yeniden hesaplandı"
     elif [ -n "$(sql y "$d" -c "set search_path=pg_catalog; with recursive r(oid) as (select '${ad//\'/\'\'}'::regclass::oid union select p.refobjid from r join pg_rewrite q on q.ev_class=r.oid join pg_depend p on p.classid='pg_rewrite'::regclass and p.objid=q.oid and p.refclassid='pg_class'::regclass and p.refobjid<>r.oid)
         select format('%I.%I',nspname,relname) from r join pg_class c on c.oid=r.oid join pg_namespace n on n.oid=relnamespace where relkind='m'" | grep -vxF "$ad" | grep -xF -f <(cut -f4 "$w/mview"))" ]; then k="beklenen${T}Beslendiği materialized view güncel değildi; taşınırken ikisi de güncellendi"
-    else k="fark${T}İçerik farklı ve nedeni açıklanamadı$kim. Eski sunucuda REFRESH MATERIALIZED VIEW çalıştırıp yeniden dene"; fi
+    elif [ -n "${SNAP:-}" ] && [ -z "$kim" ]; then k="beklenen${T}Eski sunucudaki içeriği güncel değil görünüyor. Sorgusu açık sunucuda yönetici olarak çalıştırılmaz; asıl geçişte, sunucu kapalıyken denenir. Şimdiden kesinleştirmek için eski sunucuda REFRESH MATERIALIZED VIEW çalıştır"; printf '%s: %s\n' "$d" "$ad" >>"$J/prova.belirsiz"
+    else k="fark${T}İçerik farklı ve nedeni açıklanamadı$kim. Eski sunucuda REFRESH MATERIALIZED VIEW çalıştırıp yeniden dene; içeriği her seferinde değişiyorsa REFRESH … WITH NO DATA ile boşaltıp geçişten sonra doldur"; fi
     printf '%s\t%s\tmaterialized view\t%s\t%s\n' "${k%%"$T"*}" "$d" "$ad" "${k#*"$T"}"
   done <"$w/mview" >>"$R"
 }
+# A view holds nothing: what it shows is worked out anew every time. With the same rows and the same text a difference
+# is no loss, so it does not stop the switch, but the owner hears of it before saying yes. A view that may not run
+# here (see GUVENLI) or takes too long is named with the reason. In a rehearsal the old server is open, so nothing of
+# it is run there; the new one shows how long it will take.
+gorunum_dogrula() { # db, w
+  local d=$1 w=$2 t tur k f ps yan="e y" b=$SECONDS x=${OZET_URET//"(relkind='r' or relkind='m' and relispopulated)"/"relkind='v'"}; [ -z "${SNAP:-}" ] || yan=y
+  x=${x/"select boy||E'\t'||translate("/"select translate(ad, E'\n\r\t', '   ')||E'\t'||translate("}; x=${x/"E'\n\r', '  ') from s"/"E'\n\r\t', '   ') from s"}
+  sql y "$d" -c "$x" >"$w/gor.sorgu"; [ -s "$w/gor.sorgu" ] || return 0
+  for t in $yan; do yabanci "$t" "$d" v >"$w/gor.yok.$t" || hata "$d: view'lara bakılamadı"; done; cat "$w"/gor.yok.? | sort -u >"$w/gor.yok"
+  for t in e y e2 y2; do : >"$w/gor.$t"; done
+  for tur in "" 2; do # the second time only those that differ: does one show something else every time?
+    k=$((VIEW_SN - VIEW_GECEN - SECONDS + b)); [ "$k" -ge 5 ] || break; rm -f "$w"/gor.is.*
+    awk -F'\t' -v n="$N" -v f="$w/gor.is." -v tur="$tur" 'FILENAME ~ /yok$/ {yok[$1]; next} FILENAME ~ /gor.e$/ {if ($1!="#") e[$2]=$3 FS $4; next} FILENAME ~ /gor.y$/ {if ($1!="#") y[$2]=$3 FS $4; next}
+      !($1 in yok) && (tur=="" || ($1 in e) && ($1 in y) && e[$1]!=y[$1]) {sub(/^[^\t]*\t/, ""); print $0 "\n\\if :ERROR\n\\echo \047#\t" FNR "\t\047:SQLSTATE\n\\endif" > (f (c++ % n))}' "$w/gor.yok" "$w/gor.e" "$w/gor.y" "$w/gor.sorgu"
+    ps=(); for t in $yan; do for f in "$w"/gor.is.[0-9]; do [ -e "$f" ] || continue
+      { { printf '%s\n' '\set ON_ERROR_STOP 0' "$OZET_BAS set max_parallel_workers_per_gather=0; set default_transaction_read_only=on; set temp_file_limit='5GB'; set statement_timeout='${VIEW_BIR}s';"; cat "$f"; } |
+        PG_ON="timeout -k 5 $k" pg "$YB/psql" -XqAt -F "$T" -h "$([ "$t" = e ] && echo "$OSOK" || echo "$YSOK")" -p "$([ "$t" = e ] && echo "$P" || echo "$YP")" -d "$(kaynak_db "$d")" -f - >"$f.$t" 2>/dev/null || true; } & ps+=($!) # out of time is no failure
+    done; done
+    for t in "${ps[@]}"; do wait "$t" || true; done; for t in $yan; do cat "$w"/gor.is.[0-9]."$t" >"$w/gor.$t$tur" 2>/dev/null || true; done
+  done
+  VIEW_GECEN=$((VIEW_GECEN + SECONDS - b)); [ -z "${SNAP:-}" ] || return 0
+  awk -F'\t' -v OFS='\t' -v db="$d" -v sn="$VIEW_BIR" -v sinir='^(42501|25006)$' 'FILENAME ~ /yok$/ {yok[$1]=yok[$1] (yok[$1]=="" ? "" : ", ") $2; next}
+    FILENAME !~ /sorgu$/ {k=FILENAME; sub(/.*gor\./, "", k); if ($1=="#") h[k,$2]=$3; else {v[k,$2]=$3 FS $4; n[k,$2]=$3}; next}
+    { a=$1; e=v["e",a]; y=v["y",a]; he=h["e",FNR]; hy=h["y",FNR]
+      if (a in yok) c="çalıştırılmadı, yönetici olarak çalıştırılamaz: " yok[a]
+      else if (e!="" && y!="") c=(e==y) ? "aynı" : (("e2",a) in v && v["e2",a]!=e || ("y2",a) in v && v["y2",a]!=y) ? "her çalıştığında başka sonuç veriyor" : ("e2",a) in v || ("y2",a) in v ? "farklı" : "farklı: süre kalmadığı için her çalıştığında değişip değişmediğine bakılamadı"
+      else if (he==hy && hy ~ sinir || he=="53400" || hy=="53400") c="burada denenemedi: denetimin kendi sınırına takıldı (" (hy ~ sinir ? hy : he) ")"
+      else if (hy!="" && hy!="57014" && he==hy) c="iki sunucuda da hata veriyor (" hy ")"
+      else if (e!="" && hy!="" && hy!="57014") c="farklı: yeni sunucuda hata veriyor (" hy ")"
+      else if (y!="" && he!="" && he!="57014") c="farklı: eski sunucuda hata veriyordu (" he "), yeni sunucuda çalışıyor"
+      else if (he!="" && hy!="" && he!="57014" && hy!="57014") c="iki sunucuda da hata veriyor (eski " he ", yeni " hy ")"
+      else c="denenemedi: " sn " saniyede bitmedi ya da süre kalmadı"
+      print "gorunum", db, a, n["e",a], n["y",a], c }' "$w/gor.yok" "$w/gor.e" "$w/gor.y" "$w/gor.e2" "$w/gor.y2" "$w/gor.sorgu" >>"$R"
+}
+VIEW_GECEN=0
+sayim() { # db, old, new: how many there are of each kind
+  awk -F'\t' -v OFS='\t' -v db="$1" 'FILENAME==ARGV[1]{e[$1]++; t[$1]; next} {y[$1]++; t[$1]} END{for (k in t) if (k !~ /^(yetki|yorum|sayı|sequence ayarı)/) print "sayim", db, k, e[k]+0, y[k]+0}' "$2" "$3" | sort >>"$R"
+}
 db_dogrula() { # db: writes to $R; $SNAP set = compare against that snapshot of the live system
-  local d=$1 w=$J/dogrula/$(klasor "$1") i t enc ps
+  local d=$1 w=$J/dogrula/$(klasor "$1") i t ps
   rm -rf "$w"; install -d -o postgres -g postgres -m 700 "$J/dogrula" "$w"
   local bas=""; [ -z "${SNAP:-}" ] || bas="begin isolation level repeatable read read only; set transaction snapshot '$SNAP';"
   # 1. catalogs
   katalog e "$d" >"$w/kat.e0" & ps=($!); katalog y "$d" >"$w/kat.y0" & ps+=($!)
   pg "$YB/pg_dump" -h "$OSOK" -p "$P" -d "$(kaynak_db "$d")" -s --no-subscriptions >"$w/sema.e" & ps+=($!)
   for i in "${ps[@]}"; do wait "$i" || hata "$d: katalog okunamadı"; done
-  sort "$w/kat.e0" >"$w/kat.e"; sort "$w/kat.y0" >"$w/kat.y"; karsilastir "$d" "$w/kat.e" "$w/kat.y" >>"$R"
+  sort "$w/kat.e0" >"$w/kat.e"; sort "$w/kat.y0" >"$w/kat.y"; karsilastir "$d" "$w/kat.e" "$w/kat.y" >>"$R"; sayim "$d" "$w/kat.e" "$w/kat.y"
   # 2. the old schema, made anew in an empty database of the new version, must dump the same text as
   #    the target. Both texts come from one version, so its own way of writing views does not matter.
-  enc=$(sql y "$d" -c "select pg_encoding_to_char(encoding) from pg_database where datname=current_database()")
-  sql y postgres -c 'drop database if exists pgdbm_ref' 2>/dev/null; sql y postgres -c "create database pgdbm_ref template template0 encoding '$enc' lc_collate 'C' lc_ctype 'C'"
+  bos_db y "$d"
   { echo 'set synchronous_commit=off;'; cat "$w/sema.e"; } | sql y pgdbm_ref -f - 2>&1 >/dev/null | gunluk # thrown away below, need not reach the disk
   pg "$YB/pg_dump" -h "$YSOK" -p "$YP" -d dbname=pgdbm_ref -s --no-subscriptions >"$w/sema.r0" & ps=($!)
   pg "$YB/pg_dump" -h "$YSOK" -p "$YP" -d "$(kaynak_db "$d")" -s --no-subscriptions >"$w/sema.y0" & ps+=($!)
@@ -734,16 +947,18 @@ db_dogrula() { # db: writes to $R; $SNAP set = compare against that snapshot of 
   # the biggest first, each to the worker with the least to do so far: all end at about the same time
   awk -F'\t' -v n="$N" -v w="$w" '{k=0; for(i=1;i<n;i++) if(y[i]<y[k]) k=i; y[k]+=$1+100000; sub(/^[0-9]+\t/,""); print > (w "/pay." k)}' "$w/sorgu"
   ps=(); for t in e y; do for ((i = 0; i < N; i++)); do
-    { [ "$t" = y ] || echo "$bas"; echo "$OZET_BAS"; [ ! -f "$w/pay.$i" ] || cat "$w/pay.$i"; } >"$w/is.$t.$i"
+    { [ "$t" = y ] || echo "$bas $YALNIZ_TABLO"; echo "$OZET_BAS"; [ ! -f "$w/pay.$i" ] || cat "$w/pay.$i"; } >"$w/is.$t.$i"
     sql "$t" "$d" -f - <"$w/is.$t.$i" >"$w/oz.$t.$i" 2>"$w/oz.$t.$i.hata" & ps+=($!)
   done; done
   # a table that is not the same on both sides can not be read the same way; then the differences found above are the reason
   for i in "${ps[@]}"; do wait "$i" || { cat "$w"/oz.*.hata | grep -m5 . | gunluk || true; fark_var || hata "$d: veri özeti alınamadı"; }; done
   cat "$w"/oz.e.? >"$w/oz.e"; cat "$w"/oz.y.? >"$w/oz.y"; karsilastir "$d" "$w/oz.e" "$w/oz.y" >>"$R"; mview_neden "$d" "$w"
   awk -F'\t' -v OFS='\t' -v db="$d" '$1=="satır"{n++; s+=$3} $1=="mekânsal sorgu"{m++} $1=="sequence değeri"{q++} END{printf "ozet\t%s\t%d\t%.0f\t%d\t%d\n", db, n, s, q, m}' "$w/oz.y" >>"$R"
+  awk -F'\t' -v OFS='\t' -v db="$d" 'FILENAME==ARGV[1]{e[$1,$2]=$3; next} $1!="mekânsal sorgu" {print "satir", db, ($1=="satır" ? "tablo" : $1=="matview" ? "materialized view" : $1=="sequence değeri" ? "sequence" : $1), $2, e[$1,$2], $3}' "$w/oz.e" "$w/oz.y" | sort >>"$R"
+  [ -z "${SNAP:-}" ] || fark_var || gorunum_dogrula "$d" "$w" # without a snapshot: see a_dogrula
   # 4. what is meant to differ, with its reason
-  comm -13 <(sql e "$d" -c 'select extname,extversion from pg_extension' | sort) <(sql y "$d" -c 'select extname,extversion from pg_extension' | sort) | while IFS=$T read -r i t; do
-    printf 'beklenen\t%s\teklenti sürümü\t%s\teski: %s  |  yeni: %s (yeni sürümün paketiyle geldi)\n' "$d" "$i" "$(sql e "$d" -c "select extversion from pg_extension where extname='$i'")" "$t"; done >>"$R"
+  for t in e y; do sql "$t" "$d" -c 'select extname,extversion from pg_extension order by 1' >"$w/ek.$t"; done
+  awk -F'\t' -v OFS='\t' -v db="$d" 'FILENAME==ARGV[1]{e[$1]=$2; next} {print "uzanti", db, $1, e[$1], $2; if (e[$1]!=$2) print "beklenen", db, "eklenti sürümü", $1, "eski: " e[$1] "  |  yeni: " $2 " (yeni sürümün paketiyle geldi)"}' "$w/ek.e" "$w/ek.y" >>"$R"
 }
 mekansal() { # one index search per indexed geometry column: the lower left quarter of its extent
   # every argument has exactly the type PostGIS asks for: a looser call could end in a function of the same name that somebody else put into that schema
@@ -755,31 +970,33 @@ mekansal() { # one index search per indexed geometry column: the lower left quar
 }
 genel_dogrula() {
   install -d -o postgres -g postgres -m 700 "$J/dogrula"
-  genel e | sort >"$J/dogrula/genel.e"; genel y | sort >"$J/dogrula/genel.y"; karsilastir '(sunucu)' "$J/dogrula/genel.e" "$J/dogrula/genel.y" >>"$R"
+  genel e | sort >"$J/dogrula/genel.e"; genel y | sort >"$J/dogrula/genel.y"; karsilastir '(sunucu)' "$J/dogrula/genel.e" "$J/dogrula/genel.y" >>"$R"; sayim '(sunucu)' "$J/dogrula/genel.e" "$J/dogrula/genel.y"
   printf 'beklenen\t(sunucu)\tPostgreSQL sürümü\t-\teski: %s  |  yeni: %s\n' "$(oku eski)" "$(oku yeni)" >>"$R"
   [ "$V" -ge 17 ] || [ "$YV" -lt 17 ] || printf 'beklenen\t(sunucu)\tMAINTAIN yetkisi\t-\tPostgreSQL 17 ile gelen yeni yetki; tabloda tüm yetkileri olanlara o da verilir\n' >>"$R"
   # pg_attribute docs: options that start with pg_ are the server's own and can not be set via DDL
   printf 'beklenen\t(sunucu)\tiç kolon damgası\tpg_attver\tsunucunun kendi tuttuğu kayıt; kullanıcı ayarı değildir, her sunucuda farklıdır\n' >>"$R"
   while IFS= read -r x; do printf 'beklenen\t(sunucu)\tkaldırılan ayar\t%s\tyeni sürümde yok, taşınmadı\n' "$x"; done <"$J/ayar-raporu" >>"$R"
+  sed "s/^/beklenen$T(sunucu)${T}bekleyen ayar$T/" "$J/ayar-bekleyen" >>"$R"
 }
 hepsi_var() { [ "$(grep -c '^ozet' "$R")" = "$(grep -c . <<<"$1")" ] || hata "Doğrulanmayan veritabanı var"; } # names: each of them has its line in the report
 fark_var() { grep -q '^fark' "$R"; }
 
 a_prova() { # each database against one snapshot of it, while the live system keeps writing
-  local d l t0 k=$J/prova; t0=$(date +%s); rm -rf "$k"; install -d -o postgres -g postgres -m 700 "$k"; R=$J/prova.rapor; : >"$R"
+  local d l e t0 k=$J/prova; t0=$(date +%s); rm -rf "$k"; install -d -o postgres -g postgres -m 700 "$k"; R=$J/prova.rapor; : >"$R"; : >"$J/prova.belirsiz"
   [ -z "$(oku prova_basladi)" ] || yeni_ac; yaz prova_basladi "$t0" # a try cut short leaves half a target
   genel_tasi "$k"; l=$(dbler e)
   while IFS= read -r d <&3; do
     log "Prova: $d"
     coproc TUT { sql e "$d"; }
     local tut=$TUT_PID; echo 'begin isolation level repeatable read read only; select pg_export_snapshot();' >&"${TUT[1]}"; read -r SNAP <&"${TUT[0]}"
-    db_dok "$d" "$k"; log "  döküldü, yükleniyor"; db_yukle "$d" "$k"; log "  yüklendi, karşılaştırılıyor"; db_dogrula "$d"
+    db_dok "$d" "$k"; log "  döküldü, yükleniyor"; db_yukle "$d" "$k"; log "  yüklendi, karşılaştırılıyor"; db_dogrula "$d"; temizle "$d" "$k"
     echo '\q' >&"${TUT[1]}"; wait "$tut" || true; SNAP=
   done 3<<<"$l"
   genel_dogrula; pg "$YB/vacuumdb" -h "$YSOK" -p "$YP" --all --analyze-only -j "$N" -q 2>&1 | gunluk
   hepsi_var "$l"; yaz tahmin "$(($(date +%s) - t0 + 30))"; rm -rf "$k"
   if fark_var; then cp "$R" "$J/rapor"; hata "Prova fark buldu: $(grep -c '^fark' "$R") madde. Canlı sisteme dokunulmadı."; fi
-  log "Prova temiz, $(($(date +%s) - t0)) saniye sürdü. Gerçek taşıma boş bir cluster'la başlayacak."
+  log "Prova temiz, $(($(date +%s) - t0)) saniye sürdü. Gerçek taşıma boş bir cluster'la başlayacak."; e=$(sort -u "$J/prova.belirsiz" | paste -sd, | sed 's/,/, /g'); yaz prova_belirsiz "$e"
+  [ -z "$e" ] || log "UYARI: provada kesinleşmeyen materialized view: $e"
   yeni_ac
 }
 
@@ -797,6 +1014,7 @@ a_kapi() {
   else surum_ayni || hata "Hazırlıktan sonra sunucudaki PostgreSQL $YV paketi değişmiş: istenen $(oku yeni), kurulu $("$YB/postgres" --version 2>/dev/null | awk '{print $3}')."; fi
   yedek_saglam || hata "Yedek silinmiş ya da değişmiş: $J/yedek"
   e=$(disk_bak "$YV" | awk -F'\t' -v b="$(oku yedek_boyut)" -v y="$(yer)" '{if ($1==y) $2-=b; if ($3+0 < $2+0) print $1}'); [ -z "$e" ] || hata "Boş alan artık yetmiyor: $(tek <<<"$e")"
+  if ! kucuk; then e=$(yukleme_engeli); [ -z "$e" ] || hata "$(tek <<<"$e")"; fi
   v=$(sql e postgres -c "select split_part(current_setting('server_version'),' ',1)"); [ "$v" = "$(oku eski)" ] || { log "Eski PostgreSQL hazırlıktan sonra güncellenmiş: $(oku eski) → $v"; yaz eski "$v"; }
   kucuk || a_yeni; iz_al
 }
@@ -814,6 +1032,7 @@ k_tasi() {
   adim yukle "Veriler yeni sürüme yükleniyor" a_yukle
   adim analiz "İstatistikler toplanıyor" a_analiz
   adim dogrula "Birebir doğrulama" a_dogrula
+  [ -z "$(oku temizle)" ] || adim temizle "Çalışmayan eski fonksiyonlar kaldırılıyor" a_temizle
   bekci_kur "$GECIS_DK"; yaz durum gecis_onayi; log "Doğrulama temiz. Geçiş onayı bekleniyor."
 }
 ozel_ac() { # the old cluster with its own config, but reachable only through a folder of ours
@@ -844,9 +1063,14 @@ a_dogrula() {
   while IFS= read -r d <&3; do log "Doğrulama: $d"; db_dogrula "$d"; done 3<<<"$l"
   hepsi_var "$l"
   [ "$(xid)" = "$(oku xid)" ] || printf 'fark\t(sunucu)\tyazma\t-\ttaşıma sırasında eski sunucuya yazılmış\n' >>"$R"
+  # after that: a view can use up a transaction number, which is no write
+  fark_var || while IFS= read -r d <&3; do gorunum_dogrula "$d" "$J/dogrula/$(klasor "$d")"; done 3<<<"$l"
   ozel_kapat; yaz denetim "$(denetim)"
   ! fark_var || hata "Doğrulama $(grep -c '^fark' "$R") fark buldu. Geçiş yapılmadı, eski sunucu geri açılıyor."
+  d=$(awk -F'\t' '$1=="gorunum" && $6 ~ /^farklı/ {printf "%s%s: %s", (n++ ? ", " : ""), $2, $3}' "$R"); yaz gorunum_farki "$d"; [ -z "$d" ] || log "UYARI: tablolar aynı ama sonucu farklı olan view: $d"
 }
+
+a_temizle() { local d l; R=$J/rapor; l=$(cut -f1 "$J/kalinti" | sort -u); while IFS= read -r d <&3; do temizle "$d" "$J/dump"; done 3<<<"$l"; }
 
 # ---------------------------------------------------------------- phase 3: the switch
 adi_dogru() { [ "$1" = "$(hostname)" ] || son "Sunucu adı eşleşmiyor"; }
@@ -878,10 +1102,12 @@ k_ac() { # is: the app's own test from outside passed
   is_ac "$1"; kilit; [ "$(oku durum)" = dis_test ] || son "İş bu adımda değil"; YP=$P
   if ! yazilir_mi; then geri_basla "yeni sunucuya yazılamadı" "Yeni sunucuya deneme kaydı yazılamadı"; son "Yeni sunucuya deneme kaydı yazılamadı; işlem öncesine dönüldü"; fi
   if ! kucuk; then
+    eklentiler_guncelle y # nothing to do, unless a package was updated while the job ran
     cp "$J/hba.asil" "$(yayar pg_hba.conf)"; cp "$J/ident.asil" "$(yayar pg_ident.conf)"; chown postgres: "$(yayar pg_hba.conf)" "$(yayar pg_ident.conf)"; pg_ctlcluster "$YV" "$AD" reload
   fi
   yaz acildi "$(date +%s)"; bekci_kapat; acilis_kaldir; rm -f "$J/pay"
   yaz bitti "$(date +%s)"; yaz durum tamam; log "Erişim açıldı. Yükseltme tamamlandı."
+  if kucuk; then eklentiler_guncelle e; fi
 }
 
 # ---------------------------------------------------------------- a newer minor version: same data, new packages
@@ -922,9 +1148,9 @@ a_guncelle() {
   surum_ayni || hata "Kurulan sürüm istenen sürüm değil"; iz_al
 }
 a_kdogrula() {
-  local d l w=$J/dogrula x; R=$J/rapor; : >"$R"; ozel_ac; l=$(dbler e); kat_al y; karsilastir '(sunucu)' "$w/genel.e" "$w/genel.y" >>"$R"
+  local d l w=$J/dogrula x; R=$J/rapor; : >"$R"; ozel_ac; l=$(dbler e); kat_al y; karsilastir '(sunucu)' "$w/genel.e" "$w/genel.y" >>"$R"; sayim '(sunucu)' "$w/genel.e" "$w/genel.y"
   while IFS= read -r d <&3; do
-    x=$w/$(klasor "$d"); karsilastir "$d" "$x.e" "$x.y" >>"$R"; printf 'ozet\t%s\t%s\t\t%s\t\n' "$d" "$(awk -F'\t' '$1=="tablo"{n++} END{print n+0}' "$x.y")" "$(awk -F'\t' '$1=="sequence"{n++} END{print n+0}' "$x.y")" >>"$R"
+    x=$w/$(klasor "$d"); karsilastir "$d" "$x.e" "$x.y" >>"$R"; sayim "$d" "$x.e" "$x.y"; printf 'ozet\t%s\t%s\t\t%s\t\n' "$d" "$(awk -F'\t' '$1=="tablo"{n++} END{print n+0}' "$x.y")" "$(awk -F'\t' '$1=="sequence"{n++} END{print n+0}' "$x.y")" >>"$R"
     # the libraries of the extensions must load into the new server
     x=$(sql e "$d" -c "select distinct probin from pg_proc where probin like '\$libdir/%'")
     while IFS= read -r x; do [ -z "$x" ] || calis "$d: eklenti kitaplığı PostgreSQL $(oku yeni) ile açılmıyor" sql e "$d" -c "load '${x//\'/\'\'}'"; done <<<"$x"
@@ -952,10 +1178,10 @@ geri_al_() { # neden
   rm -f "$J/pay"; yaz durum geri_aliniyor; log "Eski sunucuya dönülüyor: $1"; bekci_kapat
   local e=/etc/postgresql/$V/$AD x
   # written after the switch and not dumped: it is still in the new cluster's folder, say where
-  if ! kucuk && [ -n "$(oku acildi)" ] && [ -z "$(oku gecis_sonrasi)" ]; then yaz dokum_yok "$(yeni_veri "$YV")"; log "Geçişten sonra yazılanların dökümü alınamadı; veriler $(yeni_veri "$YV") içinde duruyor."; fi
+  if ! kucuk && [ -n "$(oku acildi)" ] && [ -z "$(oku gecis_sonrasi)" ]; then x=$(yeni_yeri); yaz dokum_yok "$x"; log "Geçişten sonra yazılanların dökümü alınamadı; veriler $x içinde duruyor."; fi
   deneme_kapat; ozel_kapat; if kucuk; then eski_paketler; fi; paket_onar
   if ! kucuk && [ -d "/etc/postgresql/$YV/$AD" ] && [ "$(cat "$(yayar pgdbm-yukselt)" 2>/dev/null)" = "$IS" ]; then
-    pg_ctlcluster "$YV" "$AD" stop -m fast 2>/dev/null || pg_ctlcluster "$YV" "$AD" stop -m immediate 2>/dev/null || true
+    yeni_durdur "$([ -n "$(oku acildi)" ] && echo 60 || echo 0)"
     echo disabled >"$(yayar start.conf)" || true
     [ "$(pg_conftool -s "$YV" "$AD" show port)" != "$P" ] || pg_conftool "$YV" "$AD" set port "$(oku yp)" || true
   fi
@@ -982,6 +1208,7 @@ acik_mi() { case $(systemctl show -p ActiveState --value "$1.service") in active
 geri_suruyor() { acik_mi "$BIRIM" || acik_mi "$BEKCI" || acik_mi "$(basename "$ACILIS" .service)"; }
 # neden [hata]: under systemd as well, so a dropped session or a killed process can not leave it half done (see bitti)
 geri_basla() {
+  acilis_kur || true # the way back must also survive a restart; without room for the file it goes on all the same
   yaz geri_neden "$1"; yaz geri_hata "${2:-}"
   if kos geri_yap "$IS"; then while acik_mi "$BIRIM"; do sleep 0.2; done; else yaz hata "$(oku geri_hata)"; geri_al "$1" 9>&-; fi
   [ "$(oku durum)" = geri_alindi ] || son "$(oku hata)"
@@ -998,7 +1225,7 @@ k_geri() { # is, sunucu adı
   if kucuk && [ -n "$(oku acildi)" ]; then surum_ayni || son "Bu güncellemeden sonra PostgreSQL $V paketi yeniden değişti. Bu iş geri alınamaz."; geri_basla "kullanıcı istedi"; return; fi
   [ -z "$(oku acildi)" ] || [ "$(pg_lsclusters -h | awk -v v="$YV" -v a="$AD" '$1==v && $2==a{print $3}')" = "$P" ] || son "Bu yükseltmeden sonra sunucu yeniden değişti; $P portunda artık $YV/$AD yok. Bu iş geri alınamaz."
   if [ "$s" = calisiyor ]; then yaz istek geri; systemctl stop "$BIRIM.service" || true; [ "$(oku durum)" = geri_alindi ] || geri_basla "kullanıcı istedi"; return; fi
-  if [ -n "$(oku acildi)" ]; then kos geri_dok "$IS"; else geri_basla "kullanıcı istedi"; fi
+  if [ -n "$(oku acildi)" ]; then acilis_kur || true; kos geri_dok "$IS"; else geri_basla "kullanıcı istedi"; fi
 }
 k_geri_dok() { # after access was open: first keep what was written to the new cluster since
   local d l k=$J/gecis-sonrasi; YP=$P; l=$(dbler y); yaz istek geri; log "Geçişten sonra yazılanlar dökülüyor"
@@ -1009,8 +1236,11 @@ k_geri_dok() { # after access was open: first keep what was written to the new c
   yaz gecis_sonrasi "$k"; geri_al "kullanıcı istedi"
 }
 # called by systemd whenever the job's process ends, however it ends
+kapaniyor() { [ "$(systemctl is-system-running 2>/dev/null || true)" = stopping ]; }
 k_bitti() {
   is_ac "$1"
+  # the whole machine goes down: nothing can be opened now. The state stays, and after the start k_acilis leads back, if it is there
+  if [ -e "$ACILIS" ] && kapaniyor; then ozel_kapat; exit 0; fi
   if [ "$(oku durum)" = geri_aliniyor ]; then log "Geri dönüş yarıda kesildi, sürdürülüyor"; x=$(oku geri_neden); geri_al "${x:-kullanıcı istedi}"; exit 0; fi
   [ "$(oku durum)" = calisiyor ] || exit 0
   yarida "İş beklenmedik biçimde kesildi."
@@ -1031,6 +1261,7 @@ on_bitir_() { # durum: before the outage the live system was not touched; what w
 k_bekci() {
   is_ac "$1"; exec 9>"$KOK/kilit"; flock -n 9 || exit 0; local n= s; s=$(oku durum)
   case $s in gecis_onayi | dis_test) ;; *) bekci_kapat; exit 0 ;; esac
+  if ! pg_lsclusters -h >/dev/null && [ "$(date +%s)" -lt "$(oku bekci)" ]; then exit 0; fi # somebody is just making or removing a cluster: looked at again in 20 seconds
   if [ "$s" = gecis_onayi ] && acik "$V" "$AD"; then n="Eski PostgreSQL onay beklenirken sunucuda yeniden başlatıldı."
   elif ! surum_ayni; then n="PostgreSQL $YV paketi bu sırada sunucuda değişti; doğrulanan sürüm bu değil."
   elif ! acik "$YV" "$AD"; then n="Yeni PostgreSQL bu sırada sunucuda durduruldu."

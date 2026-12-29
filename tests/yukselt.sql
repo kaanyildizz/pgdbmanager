@@ -66,6 +66,7 @@ UPDATE "Yapı" SET geom = ST_Force3D(ST_SetSRID(ST_MakeEnvelope(500000 + id, 440
 CREATE INDEX "yapı_geom" ON "Yapı" USING gist (geom);
 CREATE TABLE goruntu (id int PRIMARY KEY, r raster);
 INSERT INTO goruntu SELECT i, ST_AddBand(ST_MakeEmptyRaster(20, 20, i, i, 1, -1, 0, 0, 4326), '8BUI'::text, i, 0) FROM generate_series(1, 5) i;
+SELECT public.addrasterconstraints('ölçüm'::name, 'goruntu'::name, 'r'::name);
 \endif
 CREATE INDEX "yapı_ad_trgm" ON "Yapı" USING gin ("adı" public.gin_trgm_ops);
 CREATE INDEX "yapı_ifade" ON "Yapı" (lower("adı") DESC NULLS LAST, id) WHERE d <> 'kapalı';
@@ -110,6 +111,15 @@ CREATE OPERATOR === (LEFTARG = int, RIGHTARG = int, PROCEDURE = int4eq); CREATE 
 CREATE FUNCTION olay() RETURNS event_trigger LANGUAGE plpgsql AS 'BEGIN END'; CREATE EVENT TRIGGER "olay tetik" ON ddl_command_end EXECUTE PROCEDURE olay(); ALTER EVENT TRIGGER "olay tetik" DISABLE;
 CREATE EXTENSION postgres_fdw; CREATE SERVER uzak FOREIGN DATA WRAPPER postgres_fdw OPTIONS (host 'yok.gecersiz', dbname 'x'); CREATE USER MAPPING FOR sahip SERVER uzak OPTIONS (user 'u', password 'Uzak-1299');
 CREATE FOREIGN TABLE uzak_tablo (a int) SERVER uzak;
+-- views for the report: another result on every version, at every call, one that may not run as postgres, one that fails
+CREATE VIEW "sürüm_yazan" AS SELECT current_setting('server_version_num') s; CREATE VIEW her_an AS SELECT clock_timestamp() z, random() r;
+SET ROLE sahip; CREATE FUNCTION bagli_say() RETURNS bigint LANGUAGE sql STABLE AS 'select count(*) from "ölçüm".bagli'; RESET ROLE; CREATE VIEW kendi_fonksiyonu AS SELECT bagli_say() n; CREATE VIEW "sıfıra_bölen" AS SELECT id / (id - id) x FROM bagli;
+-- one that fails on the old version only, and the other way round
+CREATE VIEW eskide_bozuk AS SELECT 1 / (current_setting('server_version_num')::int / 10000 - :eski) x; CREATE VIEW yenide_bozuk AS SELECT 1 / (CASE WHEN current_setting('server_version_num')::int / 10000 = :eski THEN 1 ELSE 0 END) x;
+-- rules that only compute, and bounds that hold only in the order of letters of this database
+CREATE TABLE kural_ornek (x text CHECK (pg_column_size(x) < 1000), y text CHECK (y IS NULL OR xml_is_well_formed(y))); INSERT INTO kural_ornek VALUES ('a', '<b/>');
+CREATE TABLE harfli (ad text) PARTITION BY RANGE (ad); CREATE TABLE harfli_1 PARTITION OF harfli FOR VALUES FROM ('a') TO ('ç'); CREATE TABLE harfli_2 PARTITION OF harfli FOR VALUES FROM ('ç') TO ('ı'); CREATE TABLE harfli_3 PARTITION OF harfli FOR VALUES FROM ('ı') TO ('z');
+INSERT INTO harfli VALUES ('ada'), ('çatı'), ('ırmak'), ('şehir'), ('üst');
 \if :v15
 CREATE UNIQUE INDEX "yapı_tekil" ON bagli (yapi, id) NULLS NOT DISTINCT; CREATE VIEW "çağıran" WITH (security_invoker) AS SELECT id FROM bagli;
 CREATE PUBLICATION "süzülen" FOR TABLE bagli (id, tarih) WHERE (id > 10);

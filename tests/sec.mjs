@@ -47,6 +47,7 @@ const hit=await js(`grpSet('tapu',true);for(const t of Object.keys(TABS)){show(t
 ok('zehirli kayıt ekranda yazı olarak duruyor',hit.includes('<script>window.PWN=1</script>'),JSON.stringify(hit.slice(-90)));
 const x = await js(`catalog.query='x"';show('dict');const b=await api('pdf',{html:report()},1);return {pwn:window.PWN,img:document.querySelectorAll('#main img').length,pdf:b.size}`);
 ok('XSS çalışmadı', x.pwn === undefined && x.img === 0, JSON.stringify(x));
+ok('tablo numarası yerine gelen yazı da yazı kalır', (await js(`const z='"><i class="zehir"></i>';T[z]={...T[sel],oid:z};const h=hbar([{o:z,label:'x',v:[1]}],['a'],String)+B('<i class="zehir">');delete T[z];return h.includes('<i class="zehir"')`)) === false);
 ok('CSP sonradan eklenen kodu durdurur', (await js(`document.body.insertAdjacentHTML('beforeend','<img src=x onerror="window.PWN2=1">');const q=document.createElement('script');q.textContent='window.PWN2=1';document.body.append(q);await ww(500);return window.PWN2===undefined`)) === true);
 ok('dış ağa istek çıkamaz', (await js(`try{await fetch('https://example.com');return false}catch{return true}`)) === true);
 ok('başka sayfaya gidemez', (await js(`location.href='https://example.com/';await ww(1500);return location.host`)) === 'app.localhost');
@@ -91,19 +92,36 @@ const xl = await js(`await load();const tb=n=>S.tables.find(t=>t.name===n),o={};
   sel=tb('orders').oid;im=newIm(sel);show('imp');await fetchRows();n=0;for(const r of im.rows.rows.slice(0,40))selRow(r,true);let h=await metadataHits(im);o.meta=[n,h.length,h[0]?.rows.length,Object.keys(h[0]||{}).join()];
   metadata={links:[{child:tb('zz_uzun').oid,parent:st.oid,cc:['t'],pc:['id'],act:'meta'}],file:'x',skipped:0};
   sel=tb('zz_uzun').oid;im=newIm(sel);show('imp');await fetchRows();n=0;for(const r of im.rows.rows.slice(0,6))selRow(r,true);h=await metadataHits(im);o.misfit=[n,h.length,h[0]?.rows.map(r=>r[0]).join()];
-  metadata={links:[{child:tb('zz_uzun').oid,parent:st.oid,cc:['t'],pc:['yok_kolon'],act:'meta'}],file:'x',skipped:0};n=0;h=await metadataHits(im);o.other=[n,h.length];
+  metadata={links:[{child:tb('zz_uzun').oid,parent:st.oid,cc:['t'],pc:['yok_kolon'],act:'meta'}],file:'x',skipped:0};n=0;h=await metadataHits(im);o.other=[n,h.length,!!h[0]?.error];
   api=A;metadata={links:[],file:'',skipped:0};return o`);
 ok('Excel: kayıt listesinin tamamı gider (sayfa değil), filtre ve sıra korunur', JSON.stringify([xl.all, xl.filt]) === '[[1,401,100],[151,"75","1"]]', JSON.stringify(xl));
 ok('Excel: hücreler kısaltılmaz; 50.000 kayıttan fazlası Not sayfasında söylenir', JSON.stringify(xl.big) === '[2,50001,500,120,"Not",true]' && xl.zip, JSON.stringify(xl.big));
 ok('metadata eşleşmeleri seçili kayıtların hepsi için tek istekle sorulur', JSON.stringify(xl.meta) === '[1,1,4,"to,cols,rows,more"]', JSON.stringify(xl.meta));
 ok('Excel: uzun metinli liste 32 MB\'ta durur ve bunu söyler', xl.dev[0] > 1500 && xl.dev[0] < 1800 && xl.dev[1] === 20000 && xl.dev[2] === 'Not', JSON.stringify(xl.dev));
-ok('metadata: tipe uymayan değer öbür eşleşmeleri düşürmez; başka hata tek tek yinelenmez', JSON.stringify([xl.misfit, xl.other]) === '[[7,1,"1,2"],[1,0]]', JSON.stringify([xl.misfit, xl.other]));
+ok('metadata: tipe uymayan değer öbür eşleşmeleri düşürmez; başka hata tek tek yinelenmez, söylenir', JSON.stringify([xl.misfit, xl.other]) === '[[7,1,"1,2"],[1,1,true]]', JSON.stringify([xl.misfit, xl.other]));
 const am = await api('rows', { table: T('staff').oid, among: { cols: ['id'], vals: [['1'], ['3'], ['1']] } }), am2 = await api('rows', { table: T('staff').oid, among: { cols: ['id', 'name'], vals: [['1']] } });
 ok('değer kümesiyle seçim: yalnız uyan kayıtlar, kolon sayısı tutmazsa reddedilir', am.rows?.map(r => r.key[0]).join() === '1,3' && !!am2.error, JSON.stringify([am, am2]).slice(0, 200));
 psql('drop table zz_uzun, zz_dev');
 const ndv = await js(`await load();const n=()=>VT().filter(t=>t.schema==='netdash').length,a=[n(),VT().some(t=>t.schema==='public'&&t.name==='columns'),(show('dict'),$('[data-grp=nd]').parentElement.textContent.match(/\\(.*\\)/)[0]),!!document.querySelector('#side [type=checkbox]')];$('[data-grp=nd]').click();a.push(n(),nd);$('[data-grp=nd]').click();a.push(n(),nd);
-  const d=S.tables.find(t=>t.schema==='netdash'&&t.name==='dashboard');im=newIm(d.oid);const r=await api('impact',{table:d.oid,keys:[['1']]});im.rows={rows:[],cols:[],pk:[]};im.res=r;im.label='id = 1';sel=d.oid;show('imp');const msg=$('#shw')?.dataset.g;return [...a,r.edges.some(e=>T[e.to].name==='charts'),msg]`);
-ok('Netcad Dashboards tabloları baştan gizli, kutuyla açılır, bağımlılık onları sayar', JSON.stringify(ndv) === JSON.stringify([1, true, '(5)', false, 6, true, 1, false, true, 'nd']), JSON.stringify(ndv));
+  const d=S.tables.find(t=>t.schema==='netdash'&&t.name==='dashboard');im=newIm(d.oid);const r=await api('impact',{table:d.oid,keys:[['1']]});im.rows={rows:[],cols:[],pk:[]};im.res=r;im.label='id = 1';sel=d.oid;show('imp');const msg=$('#shw')?.dataset.g;
+  const say=r.edges.reduce((x,e)=>x+e.count,0),x=(await sheets())[0][1].at(-1);return [...a,r.edges.some(e=>T[e.to].name==='charts'),msg,say>0&&$('.impact-total').textContent===nf(say)+' etkilenen kayıt',x[0]==='Gizlenen tablolar'&&x[3]===say]`);
+// quick find: everything that can be done with a table, however it is typed
+const ar = await js(`await load();const o={},ac=t=>{$('#pal')?.remove();palette();const i=$('#pal input');i.value=t;i.oninput();return [...document.querySelectorAll('#palr b')].map(b=>b.textContent)},enter=async(k={})=>{$('#pal').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,...k}));await ww(400)};
+  const Y=tn(S.tables.find(t=>t.name==='yapi').oid);o.ayni=['yapi','YAPI','yapı','Yapı'].map(t=>JSON.stringify(ac(t))).every((x,_,a)=>x===a[0]);o.is=ac('yapı').slice(0,5).map(x=>x.replace(Y,'T'));
+  o.iki=ac('yapı diyagram')[0].replace(Y,'T');await enter();o.er=[tab,T[sel]?.name,!!M.N[sel],er.hops];
+  ac('yapi – indeks');await enter();o.idx=[tab,$('#ixq').value===Y];ac('orders katalog');await enter();o.kat=[tab,catalog.query];
+  ac('customers');await enter({ctrlKey:true});o.ctrl=[tab,T[sel]?.name];ac('yapı aktarım');await enter();o.akt=[tab,ia?.mode,T[ia?.table]?.name];ia=null;
+  o.ekran=ac('indeks').includes('İndeksler');show('dict');o.excel=ac('excel');ac('eksik indeks');await enter();o.eksik=[tab,$('#ixstate').value];
+  o.kolon=[...ac('customer_id'),...[...document.querySelectorAll('#palr small')].map(b=>b.textContent)].some(x=>/^Kolon/.test(x));o.yok=ac('olmayan_bir_ad').length;
+  o.gizli=ac('dashboard')[0];await enter();o.acik=[nd,$('#pal input')?.value,document.querySelector('#palr b')?.textContent];$('#pal')?.close();grpSet('nd',false);
+  const v=S.views[0];if(v){ac(tn(v.oid));const i=[...document.querySelectorAll('#palr b')].findIndex(b=>b.textContent===tn(v.oid));document.querySelectorAll('#palr button')[i]?.click();await ww(300);o.view=[tab,er.v]}
+  // a few letters and Enter open a table, never a command; a command needs three letters
+  o.kisa=ac('çı').some(x=>/^Çıkış/.test(x));ac('cust');await enter();o.on=[tab,T[sel]?.name];o.cik=!$('#app').hidden;return o`);
+ok('Hızlı bul: tabloyla yapılabilen her şey, harf farkı gözetmeden', ar.ayni === true && JSON.stringify(ar.is) === '["T – Diyagram","T – Kayıtlar","T – Katalog","T – İndeksler","T – Veri aktarımı"]' && ar.iki === 'T – Diyagram', JSON.stringify(ar));
+ok('Hızlı bul: seçilen işe doğrudan gider', JSON.stringify([ar.er, ar.idx, ar.kat, ar.ctrl, ar.akt, ar.eksik]) === '[["er","yapi",true,1],["idx",true],["dict","orders"],["er","customers"],["aktar","old","yapi"],["idx","Yok"]]', JSON.stringify(ar));
+ok('Hızlı bul: ekran, işlem, kolon ve view bulunur; gizli gruptaki eşleşme söylenir ve açılır', ar.ekran && ar.excel?.[0] === 'Excel indir' && ar.kolon && ar.yok === 0 && /^Netcad Dashboards tablolarında \d eşleşme/.test(ar.gizli) && ar.acik?.[0] === true && ar.acik[1] === 'dashboard' && /dashboard/.test(ar.acik[2]) && JSON.stringify(ar.view) === '["er",true]', JSON.stringify(ar));
+ok('Hızlı bul: birkaç harf ve Enter tabloyu açar, komut çalıştırmaz', ar.kisa === false && ar.on?.[1] === 'customers' && ar.cik === true, JSON.stringify([ar.kisa, ar.on, ar.cik]));
+ok('Netcad Dashboards tabloları baştan gizli, kutuyla açılır, bağımlılık onları sayar', JSON.stringify(ndv) === JSON.stringify([1, true, '(5)', false, 6, true, 1, false, true, 'nd', true, true]), JSON.stringify(ndv));
 ok('kolon adıyla arama, Excel, sayfa geçişinde seçim, seçimi temizle, metadata ve yerleşim hatırlanır', JSON.stringify(ui) === JSON.stringify([true, true, 1, 1, true, 0, 1, true, true, 'kayit.config', 1, 5]), JSON.stringify(ui));
 // 4 real delete against forecast, then undo
 const names = psql(`select format('%I.%I',n.nspname,relname) from pg_class c join pg_namespace n on n.oid=relnamespace where relkind in('r','p') and not relispartition and nspname !~ '^pg_|^info' and relname !~ '^(spatial_ref|sil)'`).out.split(/\r?\n/);

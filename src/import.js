@@ -22,6 +22,8 @@ async function unzip(file) {
     const flags = cd.getUint16(p + 8, true), method = cd.getUint16(p + 10, true), csize = cd.getUint32(p + 20, true), usize = cd.getUint32(p + 24, true);
     const nl = cd.getUint16(p + 28, true), xl = cd.getUint16(p + 30, true), cl = cd.getUint16(p + 32, true), local = cd.getUint32(p + 42, true);
     const name = new TextDecoder(flags & 0x800 ? 'utf-8' : 'windows-1254').decode(new Uint8Array(cd.buffer, p + 46, nl));
+    // sizes too big for these fields stand in an extra one (zip64)
+    if (csize === 0xffffffff || usize === 0xffffffff || local === 0xffffffff) throw Error('4 GB üstü (zip64) arşivler desteklenmiyor. Dosyaları klasöre açıp seç.');
     p += 46 + nl + xl + cl;
     if (name.endsWith('/')) continue;
     out.set(name, {name, size: usize, async blob() {
@@ -30,7 +32,10 @@ async function unzip(file) {
       const start = local + 30 + h.getUint16(26, true) + h.getUint16(28, true), raw = file.slice(start, start + csize);
       if (method === 0) return raw;
       if (method !== 8) throw Error('Zip sıkıştırma yöntemi desteklenmiyor.');
-      return new Response(raw.stream().pipeThrough(new DecompressionStream('deflate-raw'))).blob();
+      let left = usize;// a file that grows past the size it states is not an honest one
+      const olc = new TransformStream({transform(b, c) { if ((left -= b.length) < 0) c.error(Error('boy')); else c.enqueue(b); }});
+      try { return await new Response(raw.stream().pipeThrough(new DecompressionStream('deflate-raw')).pipeThrough(olc)).blob(); }
+      catch { throw Error(left < 0 ? 'Zip dosyası bozuk: içindeki dosya yazdığı boydan büyük.' : 'Zip dosyası bozuk: içindeki dosya açılamadı.'); }
     }});
   }
   return out;
@@ -160,6 +165,7 @@ async function xlsxSource(file, o = {}) {
       else if (t === 'b') val = v === '1' ? 'true' : 'false';
       else if (t === 'e') val = null;
       else if (v != null && v !== '') val = t !== 'str' && t !== 'd' && isDate[+c.getAttribute('s')] && isFinite(+v) ? excelDate(+v, d1904) : v;
+      if (i >= 1000 && val != null && val !== '') throw Error('Sayfada 1000 kolondan fazlası var.');// before the width grows: a far cell address alone would fill the memory
       if (i >= 0 && val != null && val !== '') { row[i] = val; width = Math.max(width, i + 1); }
     }
     if (row.length) grid.push(row);
@@ -268,6 +274,7 @@ function shpGeom(v, stat) {
   const np = v.getInt32(36, true), n = v.getInt32(40, true), po = 44 + 4 * np, zo = po + 16 * n + 16, parts = [];
   for (let k = 0; k < np; k++) {
     const a = v.getInt32(44 + 4 * k, true), b = k + 1 < np ? v.getInt32(48 + 4 * k, true) : n, pts = [];
+    if (!(a >= 0 && a <= b && b <= n)) throw Error('Shapefile bozuk: parça sınırları tutmuyor.');
     for (let i = a; i < b; i++) { const x = v.getFloat64(po + 16 * i, true), y = v.getFloat64(po + 16 * i + 8, true); stat(x, y); pts.push(hasZ ? [x, y, zOf(zo, i)] : [x, y]); }
     parts.push(pts);
   }

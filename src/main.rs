@@ -78,9 +78,12 @@ struct Conn {
     password: Gizli,
     db: String,
     ssl: String,
-    /// a changed certificate the user has seen and accepted, or baglan::HERHANGI
+    /// a changed certificate the user has seen and accepted
     #[serde(default)]
     kabul: String,
+    /// take whatever certificate comes: only for the test after an upgrade, never at the page's word
+    #[serde(skip)]
+    herhangi: bool,
     /// an admin's login: not without TLS
     #[serde(skip)]
     tls_sart: bool,
@@ -90,6 +93,9 @@ struct Oturum {
     oku: Conn,
     yaz: Option<Conn>,
 }
+
+/// Why the program's folder could not be closed to other accounts, if it could not.
+static KLASOR: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
 
 /// Token -> login. Lives in memory only, never on disk.
 type App = Arc<Mutex<HashMap<String, Oturum>>>;
@@ -217,9 +223,16 @@ async fn json_sql(c: &Conn, sql: &str) -> R<Response> {
     Ok(([(header::CONTENT_TYPE, "application/json")], s).into_response())
 }
 
+/// Logs in and looks at what this login may do. A refused one leaves no session behind.
+async fn denetle(c: &Conn) -> R<()> {
+    let cl = dial(c, key(c)).await?.take();
+    yetki::yalniz_okur(&cl, &c.user).await?;
+    drop(Pooled { key: key(c), c: Some(cl), _turn: None });
+    Ok(())
+}
 async fn connect(State(app): State<App>, Json(c): Json<Conn>) -> R<Json<Value>> {
     forget();
-    yetki::yalniz_okur(&*dial(&c, key(&c)).await?, &c.user).await?;
+    denetle(&c).await?;
     let t = token()?;
     let mut m = app.lock().unwrap();
     m.clear(); // one window, one login
@@ -235,7 +248,7 @@ async fn switch(State(app): State<App>, h: HeaderMap, Json(q): Json<Db>) -> R<Js
     let (t, mut c) = who(&app, &h)?;
     c.db = q.db;
     forget();
-    yetki::yalniz_okur(&*dial(&c, key(&c)).await?, &c.user).await?;
+    denetle(&c).await?;
     if let Some(o) = app.lock().unwrap().get_mut(&t) {
         o.yaz = o.yaz.take().map(|y| Conn { db: c.db.clone(), ..y });
         o.oku = c;
@@ -273,6 +286,10 @@ async fn schema(State(app): State<App>, h: HeaderMap, Json(_): Json<Value>) -> R
 const MEM_MAX: usize = 4 << 20;
 fn mem_file() -> std::path::PathBuf {
     window::data_dir().join("ayar.bin")
+}
+/// What the first page shows about the program itself.
+async fn bilgi() -> Json<Value> {
+    Json(json!({"surum": env!("CARGO_PKG_VERSION"), "uyari": KLASOR.get().cloned().flatten()}))
 }
 async fn mem_get() -> Response {
     let acik = window::data_dir().join("ayar.json"); // as older versions kept it: readable by anyone who gets the file
@@ -405,6 +422,7 @@ async fn index() -> R<Response> {
 fn router() -> Router {
     Router::new()
         .route("/", get(index))
+        .route("/api/bilgi", get(bilgi))
         .route("/api/mem", get(mem_get).post(mem_put))
         .route("/api/connect", post(connect))
         .route("/api/switch", post(switch))
@@ -464,9 +482,24 @@ fn fail(text: &str) {
 }
 
 fn main() {
+    let kapali = gizli::kendini_kapat();
     if yuk::soruldu() {
-        return;
+        return; // the helper has no window: it says nothing, ssh reports what went wrong
     }
+    if let Err(e) = kapali {
+        fail(&format!("Program kendini diğer programlara kapatamadı: {e}"));
+    }
+    let d = window::data_dir();
+    if let Err(e) = std::fs::create_dir_all(&d) {
+        fail(&format!("Ayar klasörü oluşturulamadı: {}\n\n{e}", d.display()));
+    }
+    // The settings in there are encrypted anyway, only the list of known servers is not. A policy that forbids changing the rights must not keep the user out
+    let _ = KLASOR.set(gizli::klasor(&d).err().map(|e| {
+        format!(
+            "{} klasörü öteki Windows hesaplarına kapatılamadı ({e}). Ayarlar ve metadata şifreli olduğu için okunamaz; yalnız SSH ile bağlanılan sunucuların adresleri (known_hosts) okunabilir. BT birimine haber ver.",
+            d.display()
+        )
+    }));
     // These could point an admin process at a foreign browser or open a debug port.
     if !cfg!(debug_assertions) {
         let bad: Vec<_> = std::env::vars_os().map(|v| v.0).filter(|k| k.to_string_lossy().to_uppercase().starts_with("WEBVIEW2_")).collect();

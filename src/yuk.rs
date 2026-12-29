@@ -2,7 +2,7 @@
 //! so it goes on when this window closes. This side starts it, reads its state, and makes the one test
 //! that must come from outside: can a client still reach the same address with the same login?
 //! No text of the page reaches a shell: every argument is checked here and again in the script.
-use crate::{baglan, dial, forget, gizli, key, open, ro, sor::sor, who, App, Conn, Gizli, E, R};
+use crate::{dial, forget, gizli, key, open, ro, sor::sor, who, App, Conn, Gizli, E, R};
 use axum::{extract::State, http::HeaderMap, Json};
 use base64::{prelude::BASE64_STANDARD, Engine};
 use serde::Deserialize;
@@ -100,8 +100,16 @@ fn parola_sorusu(q: &str) -> bool {
 fn safe(s: &str, more: &str) -> bool {
     !s.is_empty() && s.len() < 200 && !s.starts_with('-') && s.chars().all(|c| c.is_ascii_alphanumeric() || more.contains(c))
 }
+/// Windows' own folder as Windows knows it, not as the environment says.
 fn sys(p: &str) -> PathBuf {
-    PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into())).join("System32").join(p)
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetSystemDirectoryW(b: *mut u16, n: u32) -> u32;
+    }
+    let mut b = [0u16; 260];
+    // SAFETY: at most b.len() characters are written
+    let n = unsafe { GetSystemDirectoryW(b.as_mut_ptr(), b.len() as u32) } as usize;
+    PathBuf::from(String::from_utf16_lossy(b.get(..n).unwrap_or_default())).join(p)
 }
 fn known() -> PathBuf {
     crate::window::data_dir().join("known_hosts")
@@ -116,6 +124,11 @@ fn kos(mut c: Command, gir: Vec<u8>, secs: u64) -> R<(i32, String, String)> {
     std::os::windows::process::CommandExt::creation_flags(&mut c, 0x0800_0000); // CREATE_NO_WINDOW
     c.stdin(if gir.is_empty() { Stdio::null() } else { Stdio::piped() }).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut p = c.spawn().map_err(|e| format!("{} başlatılamadı: {e}", c.get_program().to_string_lossy()))?;
+    // ssh.exe holds the password for a moment
+    if let Err(e) = gizli::sureci_kapat(std::os::windows::io::AsRawHandle::as_raw_handle(&p)) {
+        let _ = p.kill();
+        return Err(format!("SSH diğer programlara kapatılamadı: {e}").into());
+    }
     if let Some(mut i) = p.stdin.take() {
         std::thread::spawn(move || i.write_all(&gir)); // closed when written
     }
@@ -159,13 +172,15 @@ fn ssh_base(Hedef { host, port, user, key, .. }: &Hedef, g: Option<&Giris>, chec
             .env("SSH_ASKPASS", format!(".\\{}", name.to_string_lossy()))
             .env("SSH_ASKPASS_REQUIRE", "force")
             .env(SORU, BASE64_STANDARD.encode(sifreli));
-        // -F none: the user's own ssh settings could send the environment along or go through another server.
         // One way, one attempt: a wrong password must cost one failed login, not several.
-        c.args(["-F", "none", "-o", "PubkeyAuthentication=no", "-o", "NumberOfPasswordPrompts=1", "-o"]);
+        c.args(["-o", "PubkeyAuthentication=no", "-o", "NumberOfPasswordPrompts=1", "-o"]);
         c.arg(format!("PreferredAuthentications={}", if g.soru { "keyboard-interactive" } else { "password" }));
     } else {
         c.args(["-o", "BatchMode=yes"]);
     }
+    // -F none: settings files on this computer could send the environment along, go through another server or
+    // trust other keys. The only list of known servers is the app's own.
+    c.args(["-F", "none", "-o", "GlobalKnownHostsFile=none"]);
     c.args(["-T", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=15", "-o", "LogLevel=ERROR", "-p"]).arg(port.to_string());
     // LogLevel: a server's welcome text must not mix with the errors
     // yes: only a server whose key the user has accepted; accept-new: write down the key of a server just met
@@ -301,11 +316,28 @@ pub async fn parola(Json(p): Json<Parola>) -> R<Json<Value>> {
 #[derive(Deserialize)]
 pub struct Kur {
     hedef: Hedef,
+    #[serde(default)]
+    dene: bool,
 }
 /// Puts the script in its place with the sudo right of this login, when the user asks for it.
 pub async fn kur(State(app): State<App>, h: HeaderMap, Json(k): Json<Kur>) -> R<Json<Value>> {
     who(&app, &h)?;
-    tokio::task::spawn_blocking(move || {
+    let neden = tokio::task::spawn_blocking(move || {
+        if k.dene {
+            // may this user do it at all? Asked at the connection test, changes nothing
+            // First the question alone: a refused command would be reported to the server's admin. It says yes as soon
+            // as one line of sudoers asks for no password, so then the command itself, with a file that is not there.
+            let sor = format!("e=$(SUDO -l install -o root -g root -m 755 /nonexistent/pgdbm {YOL} 2>&1 >/dev/null) || {{ case $e in *sudo:*|*sudoers*|*'may not run'*) ;; *) e='is not allowed to';; esac; echo \"$e\" >&2; exit 1; }}");
+            let yap = format!("e=$(SUDO install -o root -g root -m 755 /nonexistent/pgdbm {YOL} 2>&1 >/dev/null); case $e in *install:*) ;; *) echo \"$e\" >&2; exit 1;; esac");
+            return match uzak(&k.hedef, "install", &sor, &[], 30).and_then(|_| uzak(&k.hedef, "install", &yap, &[], 30)) {
+                Ok(_) => Ok(String::new()),
+                Err(e) if e.0.starts_with("PAROLA") => Err(e),
+                Err(e) if e.0.contains("bu sunucuda sudo yetkisi yok") => {
+                    Ok(format!("{} kullanıcısının betiği yerine koyma (sudo install) yetkisi yok. Betiği sunucu yöneticisi aşağıdaki adımlarla kurabilir.", k.hedef.user))
+                }
+                Err(e) => Ok(e.0),
+            };
+        }
         let b = betik();
         // through a file of the user's own, checked before root takes it
         let cmd = format!(
@@ -317,7 +349,7 @@ pub async fn kur(State(app): State<App>, h: HeaderMap, Json(k): Json<Kur>) -> R<
     })
     .await
     .map_err(|e| e.to_string())??;
-    Ok(Json(json!({})))
+    Ok(Json(json!({"neden": neden})))
 }
 
 fn parmak(f: &std::path::Path) -> R<String> {
@@ -433,6 +465,8 @@ pub struct Komut {
     ad: String,
     #[serde(default)]
     prova: bool,
+    #[serde(default)]
+    temizle: bool,
 }
 pub async fn komut(State(app): State<App>, h: HeaderMap, Json(k): Json<Komut>) -> R<Json<Value>> {
     // While the outage runs the database takes no login, so following a job, approving its switch and the
@@ -467,7 +501,12 @@ pub async fn komut(State(app): State<App>, h: HeaderMap, Json(k): Json<Komut>) -
                 }
                 let env = |n: &str| std::env::var(n).unwrap_or_default();
                 let who = format!("{} (Windows), {} (Linux), {} (PostgreSQL)", env("USERNAME"), k.hedef.user, c.user);
-                out = cagir(&k.hedef, a(&["baslat", &port, &k.surum, if k.prova { "1" } else { "0" }, &hex(&who), &hex(&c.user), &ip]), 180).await?;
+                out = cagir(
+                    &k.hedef,
+                    a(&["baslat", &port, &k.surum, if k.prova { "1" } else { "0" }, &hex(&who), &hex(&c.user), &ip, if k.temizle { "1" } else { "0" }]),
+                    180,
+                )
+                .await?;
             }
             out
         }
@@ -483,7 +522,7 @@ pub async fn komut(State(app): State<App>, h: HeaderMap, Json(k): Json<Komut>) -
 /// still shut out, so a failure costs nothing: the server goes back to the old cluster at once.
 async fn dene_hepsi(c: &Conn, want: &str) -> R<Vec<Value>> {
     // the new cluster may show another certificate; ssh has just said that this is the server
-    let c = &Conn { kabul: baglan::HERHANGI.into(), ..c.clone() };
+    let c = &Conn { herhangi: true, ..c.clone() };
     let mut first = None;
     for i in 0..15 {
         match dial(c, key(c)).await {

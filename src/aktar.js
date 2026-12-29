@@ -15,6 +15,7 @@ async function aktarView() {
     try { INF = await api('imp/info', {}); } catch (e) { if (S !== s || tab !== 'aktar') return; if (/Aktarım kullanıcısı gerekli/.test(e.message)) return aktarGiris(); m.innerHTML = `<div class="empty"><p>${esc(e.message)}</p></div>`; return; }
     if (S !== s || tab !== 'aktar') return;
   }
+  if (ia.src && ia.mode === 'old' && ia.table && !ia.tgt && !ia.terr) return iaTarget(ia.table);// chosen in quick find
   aktarDraw();
 }
 // Writing has a login of its own, asked for only here and kept until logout
@@ -33,6 +34,7 @@ function aktarGiris() {
 }
 // keep: the state before, when the same file is read again with other options
 async function iaOpen(files, o = {}, keep = null) {
+  if (!keep && ia && !ia.src && ia.table) keep = ia; // the target was chosen before the file
   iaDrop(ia);
   const me = ia = newIa(); me.files = [...files]; me.opts = o; me.work = 'Dosya okunuyor…';
   if (keep) for (const k of ['mode', 'schema', 'name', 'idcol', 'table', 'conflict', 'fix_seq', 'fill_key', 'truncate']) me[k] = keep[k];
@@ -158,8 +160,10 @@ const iaCheck = run(async () => {
   a.chk = null; a.work = 'Dosya hazırlanıyor…';
   try {
     aktarDraw(); await iaUpload(); a.work = 'Kontrol ediliyor…'; if ($('#ia-work')) $('#ia-work').textContent = a.work;
-    try { a.chk = await api('imp/check', iaPlan()); }
-    catch (e) { if (!/oturumu kapanmış/.test(e.message)) throw e; a.job = null; await iaUpload(); a.chk = await api('imp/check', iaPlan()); }
+    // the report is only good for exactly what was checked
+    const bak = async () => { const p = iaPlan(), c = await api('imp/check', p); if (ia !== a) return; if (JSON.stringify(iaPlan()) !== JSON.stringify(p)) throw Error('Kontrol sürerken seçim değişti. Yeniden kontrol et.'); a.chk = c; a.plan = JSON.stringify(p); };
+    try { await bak(); }
+    catch (e) { if (!/oturumu kapanmış/.test(e.message)) throw e; a.job = null; await iaUpload(); await bak(); }
   } finally { a.work = ''; if (ia === a && tab === 'aktar') { aktarDraw(); $('#ia-report')?.scrollIntoView({block: 'nearest'}); } }
 });
 function confirmBox(title, html, ok = 'Tamam') {
@@ -174,11 +178,12 @@ function confirmBox(title, html, ok = 'Tamam') {
 }
 const iaRun = run(async () => {
   const a = ia, c = a.chk; if (!c || c.errors.length || a.work) return;
+  const plan = iaPlan(); if (JSON.stringify(plan) !== a.plan) { a.chk = null; aktarDraw(); return msg('Seçim kontrolden sonra değişti. Yeniden kontrol et.', 1); }
   const old = a.mode === 'old';
   const ok = await confirmBox('Veritabanına yaz', `<p><b>${esc(S.db)}</b> veritabanında <b>${esc(c.table)}</b> ${old ? 'tablosuna' : 'adında yeni bir tablo oluşturulacak ve'} <b>${nf(c.rows)}</b> satır ${old ? 'eklenecek' : 'yazılacak'}.</p>${old && a.truncate ? '<p class="warnline">Tablodaki bütün kayıtlar önce silinecek.</p>' : ''}${old && a.conflict === 'update' ? '<p class="warnline">Anahtarı tabloda olan kayıtlar dosyadaki değerlerle güncellenecek.</p>' : ''}<p class="dim">Tek işlemde yapılır: bir hata olursa hiçbir satır yazılmaz.</p>`, 'Aktar');
   if (!ok || ia !== a) return;
   a.work = 'Veritabanına yazılıyor…';
-  try { aktarDraw(); a.res = await api('imp/run', iaPlan()); a.job = null; a.chk = null; }
+  try { aktarDraw(); a.res = await api('imp/run', {...plan, srid: c.geom?.to}); a.job = null; a.chk = null; }
   catch (e) { // a trigger of the table writes to another one: that table needs the right, too
     const t = e.message.match(/^Yetkin yok: (.+) — Tablonun tetikleyicisi/), l = t ? S.tables.filter(x => x.name === t[1]) : []; a.ek = l.length === 1 ? l[0].oid : 0; throw e;
   }
@@ -202,7 +207,7 @@ function aktarDraw() {
     return;
   }
   if (!a.src) {
-    m.innerHTML = `<div id="drop" class="card drop">${a.work ? loading(a.work) : `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M5 20h14"/></svg><h2>Dosyayı buraya bırak ya da seç</h2>
+    m.innerHTML = `<div id="drop" class="card drop">${a.work ? loading(a.work) : `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M5 20h14"/></svg><h2>${a.mode === 'old' && T[a.table] ? `${esc(tn(a.table))} tablosuna aktarılacak dosyayı bırak ya da seç` : 'Dosyayı buraya bırak ya da seç'}</h2>
       <p class="dim">CSV / TXT · Excel (.xlsx) · Shapefile (.shp + .dbf + .prj ya da hepsi bir .zip) · GeoJSON · KML / KMZ</p>${pick('go', 'Dosya seç')}${a.err ? `<p class="err" role="alert">${esc(a.err)}</p>` : ''}
       <p class="dim small">Dosya bu bilgisayarda okunur; satırlar yalnız bağlı olduğun veritabanına gider. Önce "Kontrol et" ile denenir, sonra tek işlemde yazılır: hata olursa hiçbir satır yazılmaz.</p>`}</div>`;
     return;
@@ -250,7 +255,7 @@ function aktarDraw() {
       <div class="ia-row">${fld('Başka sistem ara', `<input data-k="g.q" type="search" value="${esc(g.q)}" placeholder="EPSG kodu ya da ad: 5254, TUREF, UTM 36">`)}${chk('g.flip', g.flip, 'X ve Y yer değiştir', 'Dosyada önce enlem (kuzey), sonra boylam (doğu) yazıyorsa seç.')}</div>
       ${list.length ? `<div class="ia-cands" role="radiogroup" aria-label="Koordinat sistemi">${g.found ? '' : '<p class="dim small">Türkiye\'de kullanılan sistemler ve dosyadaki ilk noktanın her birinde düştüğü yer:</p>'}${[...list].sort((x, y) => inTR(y.land) - inTR(x.land)).slice(0, 40).map(x => `<label class="cand${x.srid === g.srid ? ' on' : ''}"><input type="radio" name="ia-srid" data-k="g.pick" value="${x.srid}"${x.srid === g.srid ? ' checked' : ''}><b>EPSG:${x.srid}</b><span>${esc(x.name || '')}</span><span class="dim">${x.land ? deg(x.land) : 'dönüştürülemiyor'}</span>${x.land ? `<span class="tag ${inTR(x.land) ? 'okb' : 'off'}">${inTR(x.land) ? 'Türkiye içinde' : 'dışında'}</span>` : ''}</label>`).join('')}</div>` : g.found ? '<p class="dim">Bu adda ya da kodda sistem yok.</p>' : ''}</div>`;
     const fix = chk('g.fix', g.fix, 'Geçersiz şekilleri onar', 'ST_MakeValid ile; kendini kesen sınır gibi hatalar düzeltilir.');
-    const dst = !g.kind ? '' : old ? (!T2 ? '' : tg.length ? `<div class="ia-row">${fld('Tablodaki geometri kolonu', sel('g.tcol', [['', '— aktarma —'], ...tg.map(x => [x.n, `${x.n} · ${x.type} · EPSG:${x.srid}`])], g.tcol, 'Geometri kolonu'))}${fix}</div>${tsel ? `<p class="dim small">Şekiller kolonun sistemine (EPSG:${tsel.srid}) dönüştürülür${tsel.dims === 2 ? ', Z değeri atılır' : tsel.dims === 3 ? ', Z yoksa 0 yazılır' : ''}${/^MULTI/i.test(tsel.type) ? ', tekil şekiller Multi yapılır' : ''}.</p>` : ''}` : '<p class="warnline">Hedef tabloda geometri kolonu yok: şekiller aktarılmaz.</p>') :
+    const dst = !g.kind ? '' : old ? (!T2 ? '' : tg.length ? `<div class="ia-row">${fld('Tablodaki geometri kolonu', sel('g.tcol', [['', '— aktarma —'], ...tg.map(x => [x.n, `${x.n} · ${x.type} · ${x.srid > 0 ? 'EPSG:' + x.srid : 'sistemi tanımlı değil'}`])], g.tcol, 'Geometri kolonu'))}${fix}</div>${tsel ? `<p class="dim small">${tsel.srid > 0 ? `Şekiller kolonun sistemine (EPSG:${tsel.srid}) dönüştürülür` : 'Kolonun koordinat sistemi tanımlı değil: hangi sistemle yazılacağını "Kontrol et" söyler'}${tsel.dims === 2 ? ', Z değeri atılır' : tsel.dims === 3 ? ', Z yoksa 0 yazılır' : ''}${/^MULTI/i.test(tsel.type) ? ', tekil şekiller Multi yapılır' : ''}.</p>` : ''}` : '<p class="warnline">Hedef tabloda geometri kolonu yok: şekiller aktarılmaz.</p>') :
       `<div class="ia-row">${fld('Kolon adı', `<input data-k="g.col" value="${esc(g.col)}" maxlength="63" spellcheck="false">`)}${fld('Kaydedilecek sistem', sel('g.to', [['4326', 'EPSG:4326 · WGS 84 (önerilen)'], ...(g.srid && g.srid !== 4326 ? [['src', `Dosyadaki gibi kalsın · EPSG:${g.srid}`]] : []), ['3857', 'EPSG:3857 · Web Mercator'], ['5254', 'EPSG:5254 · TUREF / TM30'], ['5255', 'EPSG:5255 · TUREF / TM33'], ['5256', 'EPSG:5256 · TUREF / TM36']], String(g.to), 'Kaydedilecek sistem'))}${fld('Boyut', sel('g.dims', [['2', '2B: Z değerini at'], ['', 'Dosyadaki gibi'], ['3', '3B: Z yoksa 0 yaz']], g.dims, 'Boyut'), 'Çoğu harita ve sorgu 2B bekler. Yükseklik gerekmiyorsa Z\'yi atmak en sorunsuzudur.')}${fld('Tekil / Multi', sel('g.multi', [['', 'Kendiliğinden'], ['yes', 'Hepsini Multi yap'], ['no', 'Olduğu gibi']], g.multi, 'Tekil ya da Multi'), 'Dosyada hem tekil hem çok parçalı şekil varsa hepsi Multi yapılır.')}</div>
        <div class="ia-row">${fix}${chk('g.index', g.index, 'Mekânsal indeks (GiST) oluştur')}</div>`;
     geo = sec(4, 'Geometri', src + crs + dst);

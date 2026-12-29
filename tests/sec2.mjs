@@ -48,6 +48,32 @@ ok('katalog üç sütun gösterir ve satıra tıklanınca liste açık kalır',J
 const fl = await js(`sel=S.tables.find(t=>t.name==='orders').oid;im=newIm(sel);show('imp');await fetchRows();const filter=async(col,op,val)=>{document.querySelector('[data-col="'+im.rows.cols.indexOf(col)+'"]').click();$('#rules select').value=op;$('#rules input').value=val;$('#column-filter form').requestSubmit();for(let i=0;i<100&&!im.rows;i++)await ww(100)};await filter('id','<=','9');await filter('staff_id','=','2');const n=im.rows.rows.length;$('#grid tr[data-i]').click();$('#ig').click();await ww(1200);return n+' satır; '+$('#doc h2').innerText+' | '+$('#doc .dim').innerText`); ok('filtre ile seçim', String(fl).startsWith('3 satır'), fl);
 const catalogPages=await js(`await api('switch',{db:'big'});show('dict');await load();const first=$('#doc tbody tr').textContent;$('#doc [data-page="1"]').click();const second=$('#doc tbody tr').textContent;const count=document.querySelectorAll('#doc tbody tr').length;$('#doc [data-page="-1"]').click();return first!==second&&count===50&&$('#doc tbody tr').textContent===first`);
 ok('250 tabloluk katalogda sayfalama',catalogPages===true,catalogPages);
+const ixp=await js(`show('idx');await ww(300);const n=IXR.length,d=new DOMParser().parseFromString(report(),'text/html');return [n>200,document.querySelectorAll('#doc tbody tr').length,d.querySelectorAll('tbody tr').length===n,!!d.querySelector('button')]`);
+ok('indeks listesinin PDF\'inde ekrandaki sayfa değil bütün satırlar var',JSON.stringify(ixp)==='[true,200,true,false]',JSON.stringify(ixp));
+// the report of an upgrade: from the lines of the server, on the screen and for the PDF
+const RAPOR=`sayim\tkbs\ttablo\t2\t2
+sayim\tkbs\tview\t2\t2
+sayim\tkbs\tforeign table\t1\t1
+sayim\t(sunucu)\trol\t4\t4
+satir\tkbs\ttablo\tpublic.<b>yapi</b>\t20000\t20000
+satir\tkbs\tmaterialized view\tpublic.ozet\t7\t9
+satir\tkbs\teklenti satırı\tpublic.spatial_ref_sys\t2\t2
+satir\tkbs\tlarge object\thepsi\t0\t0
+satir\tkbs\tsequence\tpublic.yapi_id_seq\t9223372036854775807\t9223372036854775807
+uzanti\tkbs\tpostgis\t3.6.4\t3.7.1
+gorunum\tkbs\tpublic.v_ayni\t5\t5\taynı
+gorunum\tkbs\tpublic.v_uzak\t\t\tçalıştırılmadı, yönetici olarak çalıştırılamaz: public.f
+beklenen\tkbs\tmaterialized view\tpublic.ozet\tEski sunucudaki içeriği güncel değildi
+ozet\tkbs\t2\t20000\t1\t0`;
+const rap=await js(`const eski=yk;yk=newYk();yk.hedef=ykHedef({host:'127.0.0.1'});yk.is={is:'20261229-100000',d:{durum:'tamam',eski:'14.25',yeni:'18.7',v:'14',yv:'18',sunucu:'deneme',port:'5432',basladi:'1798526000',kesinti_basladi:'1798527000',acildi:'1798527090',bitti:'1798527100',yedek_boyut:'1048576',kim:'A (Windows), b (Linux), dbmanager_user (PostgreSQL)',simdi:'1798527200'},adim:[['1798526000','yedek','basla',''],['1798526060','yedek','tamam',''],['1798527010','dogrula','basla',''],['1798527050','dogrula','tamam','']],log:[]};yk.rapor=ykOku(${JSON.stringify('XX')}.replace('XX',${JSON.stringify(RAPOR)}));
+  tab='yukselt';ykDraw();const m=$('#doc').innerText.replace(/\\s+/g,' '),dd=$('#doc details');dd.open=!dd.open;const o=dd.open;ykDraw();const kalir=$('#doc details')===dd&&dd.open===o;const h=report(),d=new DOMParser().parseFromString(h,'text/html');
+  yk.rapor.fark.push(['kbs','tablo','x','satır sayısı']);yk.rapor={...yk.rapor};ykDraw();const kotu=$('#doc .verdict').innerText;
+  // functions taken away on request are no "exactly the same"; a job that went back says what runs now
+  const duz=x=>x.innerText.replace(/\\s+/g,' ');yk.rapor={...yk.rapor,fark:[],sayim:[...yk.rapor.sayim,['kbs','fonksiyon','10','10']],beklenen:[...yk.rapor.beklenen,['kbs','kaldırılan fonksiyon','public.eski(int)','çalışmıyordu']]};ykDraw();const kalk=duz($('#doc'));
+  yk.is={...yk.is,d:{...yk.is.d,durum:'geri_alindi'}};yk.rapor={...yk.rapor};ykDraw();const geri=duz($('#doc'));yk.is={...yk.is,d:{...yk.is.d,durum:'calisiyor',acildi:''}};yk.rapor={...yk.rapor};ykDraw();const ara=duz($('#doc'));yk=eski;show('dict');return {m,kalir,acik:[...d.querySelectorAll('details')].every(x=>x.open),b:d.querySelectorAll('button,.yapi b').length,ad:d.title,kotu,kalk,geri,ara,pdf:(await api('pdf',{html:h},1)).size}`);
+ok('Yükseltme raporu: sürümler, satırlar, sıralar, eklentiler, view sonuçları ve süreler',['Açıklanamayan fark yok','14.25 18.7','PostGIS 3.6.4 3.7.1','Kesinti 1 dk 30 sn','1 MB ·','Tablo 2 2 Aynı','public.<b>yapi</b> Tablo 20.000 20.000 Aynı','public.ozet Materialized view 7 9 Farklı','9.223.372.036.854.775.807 9.223.372.036.854.775.807 Aynı','public.v_uzak – – Çalıştırılmadı','Foreign table\'ların tanımı taşınır','Sunucunun tamamı','Satır sayıları (2 tablo ve materialized view)','Eklenti tablosuna eklenenler 2 2 Aynı','Tam yedek 1 dk 0 sn Tamam','güncel değildi'].filter(x=>!(rap.m||'').includes(x)).length===0&&!/large object/i.test(rap.m),JSON.stringify([rap,['Açıklanamayan fark yok','14.25 18.7','PostGIS 3.6.4 3.7.1','Kesinti 1 dk 30 sn','Tablo 2 2 Aynı'].filter(x=>!(rap.m||'').includes(x))]).slice(0,2500));
+ok('Yükseltme raporu PDF olur, listeler kâğıtta açıktır, ekranda açılan liste kapanmaz; fark varsa öyle yazar',rap.kalir===true&&rap.acik===true&&rap.b===0&&rap.pdf>5000&&/1 fark bulundu/.test(rap.kotu||''),JSON.stringify({...rap,m:0}));
+ok('Yükseltme raporu: istenerek kaldırılan fonksiyon ayrı sayılır; geri dönen ya da süren işte çalışan sürüm doğru yazar',/Açıklanamayan fark yok/.test(rap.kalk)&&/onksiyon 10 9 1 kaldırıldı/.test(rap.kalk)&&/14\.25 \(18\.7 denendi\)/.test(rap.geri)&&/3\.6\.4 \(3\.7\.1 denendi\)/.test(rap.geri)&&/18\.7 \(henüz geçilmedi\)/.test(rap.ara),JSON.stringify([rap.kalk,rap.geri,rap.ara].map(x=>(x||'').slice(0,700))));
 const tiles=await js(`paper='A4';sel=0;er.hops=99;er.vb=null;show('er');await ww(500);const d=new DOMParser().parseFromString(report(),'text/html');paper='A1';const e=new DOMParser().parseFromString(report(),'text/html');paper='A4';return [d.querySelectorAll('.part').length,e.querySelectorAll('.part').length]`);
 ok('büyük diyagram A4 baskıda parçalara bölünür, A1 tek sayfa',tiles?.[0]>1&&tiles[0]<=60&&tiles[1]===0,JSON.stringify(tiles));
 // SSH with a password: the program answers ssh.exe itself, and only the question for the password

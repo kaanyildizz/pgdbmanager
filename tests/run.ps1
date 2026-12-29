@@ -6,7 +6,7 @@
 #   powershell -ExecutionPolicy Bypass -File tests\run.ps1 -Tek imp   # yalnız biri: yetki, sec2, imp, sec
 param([switch]$Ekran, [switch]$Sakla, [string]$Tek, [string]$PgBin = $(if ($env:PGBIN) { $env:PGBIN } else { 'C:\Program Files\PostgreSQL\17\bin' }))
 $ErrorActionPreference = 'Stop'
-if ($Tek) { trap { "HATA: $_"; exit 1 } }
+if ($Tek) { trap { Write-Host "HATA: $_"; exit 1 } }
 $here = $PSScriptRoot; $root = Split-Path $here
 $hepsi = 'yetki', 'sec2', 'imp', 'sec', 'ekran'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
@@ -52,23 +52,24 @@ function Invoke-Pg([string]$db, [string[]]$a) {
 function Start-App {
     $env:LOCALAPPDATA = "$tmp\lad"; $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=$dt"
     $p = Start-Process "$root\target\debug\pgdbmanager.exe" -PassThru
-    $up = $false
-    for ($i = 0; $i -lt 120 -and -not $up; $i++) { try { $up = @(Invoke-RestMethod "http://127.0.0.1:$dt/json" | Where-Object { $_.type -eq 'page' -and $_.url -like 'http://app.localhost*' }).Count -gt 0 } catch {}; if (-not $up) { Start-Sleep -Milliseconds 500 } }
     $env:APP_TEST = $p.Id # whose password window the test answers
-    if (-not $up) { throw "Uygulama açılmadı (DevTools $dt cevap vermedi)" }
-    Start-Sleep 2
+    $ErrorActionPreference = 'Continue'; & node "$here\hazir.mjs" $dt 2>&1 | ForEach-Object { Write-Host "$_" }; $up = -not $LASTEXITCODE; $ErrorActionPreference = 'Stop'
+    if (-not $up) { Stop-App $p; throw "Uygulama açılmadı (DevTools $dt cevap vermedi)" }
     $n = @(Get-NetTCPConnection -State Listen -OwningProcess $p.Id -ErrorAction SilentlyContinue).Count
     Write-Host "Uygulamanın açtığı port sayısı: $n (0 olmalı)"
     if ($n) { $script:bad++ }
     return $p
 }
 function Stop-App($p) {
-    Stop-Process $p -Force -ErrorAction SilentlyContinue
+    # not Stop-Process or taskkill: they first ask for more than the program gives anybody
+    try { [Diagnostics.Process]::GetProcessById($p.Id).Kill() } catch {}
     # WebView2 lingers a moment; next start must not find the old one on its port
     for ($i = 0; $i -lt 40; $i++) { if (-not (Get-NetTCPConnection -LocalPort $dt -State Listen -ErrorAction SilentlyContinue)) { break }; Start-Sleep -Milliseconds 250 }
 }
 function Invoke-Node([string]$f, [string[]]$a = @()) {
-    Push-Location $tmp; try { & node "$here\$f" @a; if ($LASTEXITCODE) { $script:bad++ } } finally { Pop-Location }
+    # what node writes as an error is a line to show, not a reason to end here without a word
+    $ErrorActionPreference = 'Continue'
+    Push-Location $tmp; try { & node "$here\$f" @a 2>&1 | ForEach-Object { "$_" }; if ($LASTEXITCODE) { $script:bad++ } } finally { Pop-Location }
 }
 
 $bad = 0; $app = $null; $lock = $null

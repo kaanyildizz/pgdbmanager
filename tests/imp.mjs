@@ -75,13 +75,13 @@ async function open(files) {
 // izin: what the button "Yetki ver" does, without its dialog (yetki.mjs goes through that)
 const press = async (set = '', go = true, izin = true) => { const e = await js(`${set};aktarDraw();return ${izin}&&iaEksik().length>0`); if (typeof e === 'string') return e; if (e) { const w = yanitla('demo', YON), x = await js(IZIN); await w; if (x) return x; } return js(BAS(go)); };
 const IZIN = `const u=ia.mode==='old';await api('yetki/ver',{yonetici:{},...(u?{table:ia.table,update:ia.conflict==='update'||ia.fill_key,truncate:ia.truncate}:{schema:ia.schema})});INF=await api('imp/info',u?{table:ia.table}:{});if(INF.target)ia.tgt=INF.target;aktarDraw()`;
-const BAS = go => `const o={ready:iaReady()};if(o.ready)return o;$('#msg').hidden=true;$('#ia-check').click();await until(()=>ia.work);await until(()=>!ia.work);o.chk=ia.chk;o.msg=$('#msg').hidden?'':$('#msg').textContent;
+const BAS = go => `const o={ready:iaReady()};if(o.ready)return{...o,not:ia.g?.note,sure:ia.g?.sure};$('#msg').hidden=true;$('#ia-check').click();await until(()=>ia.work);await until(()=>!ia.work);o.chk=ia.chk;o.msg=$('#msg').hidden?'':$('#msg').textContent;
   if(!${go}||!ia.chk||ia.chk.errors.length)return o;if($('#ia-run').disabled)return{...o,msg:'Aktar kapalı'};$('#msg').hidden=true;$('#ia-run').click();await until(()=>$('dialog.dlg'));o.dlg=$('dialog.dlg').innerText.replace(/\\s+/g,' ');$('dialog.dlg .go').click();
   await until(()=>ia.res||(!ia.work&&!$('dialog.dlg')&&!$('#msg').hidden));o.res=ia.res;o.msg=$('#msg').hidden?'':$('#msg').textContent;o.done=$('.ia-done')?.innerText||'';return o`;
 const old = name => `iaAct('mode:old');iaSet('table',${JSON.stringify(name)});await until(()=>ia.tgt||ia.terr)`;
 
 yanitla('demo', YON); console.log(t.url, JSON.stringify(await api('yetki/kur', { host: '127.0.0.1', port: +PORT, db: 'demo', ssl: 'prefer', yonetici: {}, okuyan: OKU, yazan: YAZ })).slice(0, 80), await connect());
-psql(`drop table if exists ak_kisi, ak_poly, ak_poly3, ak_yok, ak_yx, ak_gj, ak_kml, ak_xl, ak_seri, ak_elle, ak_tek, ak_ham, ak_hedef, ak_okur, ak_cocuk, ak_ust, ak_bos, ak_kmz, ak_birak, ak_izinsiz cascade;
+psql(`drop table if exists ak_kisi, ak_poly, ak_poly3, ak_yok, ak_yx, ak_gj, ak_kml, ak_xl, ak_seri, ak_elle, ak_tek, ak_ham, ak_hedef, ak_okur, ak_cocuk, ak_ust, ak_bos, ak_kmz, ak_birak, ak_izinsiz, ak_duz, ak_bolum, ak_sys_tek, ak_sys_bos, ak_sys_kar, ak_sys_sifir, ak_sys_geog, ak_sys_kural, ak_sys_yeni, ak_sys_uzak cascade;
 create table ak_seri(id serial primary key, ad text not null, deger numeric(10,2));
 insert into ak_seri(id, ad) select g, 'eski ' || g from generate_series(1, 5) g;  -- ids by hand: the sequence stays behind
 create table ak_elle(id int primary key, ad text); insert into ak_elle values (7, 'yedi');
@@ -89,6 +89,22 @@ create table ak_tek(id int generated always as identity primary key, kod text un
 create table ak_hedef(gid serial primary key, ad text, geom geometry(MultiPolygon, 5254));
 create table ak_ust(id int primary key); insert into ak_ust values (1), (2);
 create table ak_cocuk(id serial primary key, ust_id int references ak_ust, ad text);
+-- the same table twice, plain and partitioned; one partition keeps its columns in another order
+create table ak_duz(id int primary key, ad text, deger numeric);
+create table ak_bolum(id int primary key, ad text, deger numeric) partition by range (id);
+create table ak_bolum1(deger numeric, ad text, id int not null); alter table ak_bolum attach partition ak_bolum1 for values from (0) to (102);
+create table ak_bolum2 partition of ak_bolum for values from (102) to (1000);
+-- geometry columns that do not say their coordinate system
+create table ak_sys_tek(id serial primary key, ad text, geom geometry); insert into ak_sys_tek(ad, geom) values ('eski', st_setsrid(st_makepoint(32, 39), 4326)), ('şekilsiz', null);
+create table ak_sys_bos(id serial primary key, ad text, geom geometry);
+create table ak_sys_kar(id serial primary key, ad text, geom geometry); insert into ak_sys_kar(ad, geom) values ('a', st_setsrid(st_makepoint(32, 39), 4326)), ('b', st_setsrid(st_makepoint(500000, 4400000), 32636));
+create table ak_sys_sifir(id serial primary key, ad text, geom geometry); insert into ak_sys_sifir(ad, geom) values ('eski', st_makepoint(500000, 4400000));
+create table ak_sys_geog(id serial primary key, ad text, geom geography);
+create table ak_sys_kural(id serial primary key, ad text, geom geometry, constraint enforce_srid_geom check (st_srid(geom) = 0));
+create table ak_sys_yeni(id serial primary key, ad text, geom geometry);
+create extension if not exists postgres_fdw; create server if not exists baska foreign data wrapper postgres_fdw options (host '127.0.0.1', port '1');
+create table ak_sys_uzak(id int, ad text, geom geometry) partition by range (id); create table ak_sys_uzak1 partition of ak_sys_uzak for values from (0) to (1000);
+create foreign table ak_sys_uzak2 partition of ak_sys_uzak for values from (1000) to (2000) server baska;
 create table ak_izinsiz(id serial primary key, ad text, deger numeric); insert into ak_izinsiz(ad) values ('duran');
 create table ak_bos(id serial primary key, ad text not null, deger numeric check (deger < 8)); insert into ak_bos(ad, deger) values ('eski 1', 1), ('eski 2', 2);`);
 
@@ -103,6 +119,13 @@ ok('CSV: onay penceresi veritabanını, tabloyu ve satır sayısını söyler', 
 ok('CSV: yeni tabloya 3 satır', r.res?.inserted === 3 && r.res.created, r);
 ok('CSV: değerler doğru yazıldı', q(`select no, adi_soyadi, dogum_tarihi, maas, telefon, st_astext(geom), st_srid(geom) from ak_kisi order by id`) === '1|Çağrı Şahin|1990-03-05|12345.50|05321234567|POINT(32.85 39.92)|4326\n2|Işıl; Öztürk|1985-12-31|9000.00|05329876543|POINT(27.14 38.42)|4326\n3|Ümit "Uzun" Ğ|||||', q(`select * from ak_kisi`));
 ok('CSV: anahtar kolonu ve mekânsal indeks eklendi', q(`select count(*) from pg_indexes where tablename = 'ak_kisi'`) === '2' && q(`insert into ak_kisi(no) values (9) returning id`) === '4');
+
+// files that lie about their own size or shape are refused before they fill the memory
+const kirik = (ad, src, f) => { const b = Buffer.from(fs.readFileSync(src)); f(b); return put(ad, b); }, xl = zip([['xl/workbook.xml', '<workbook xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="A" sheetId="1" r:id="rId1"/></sheets></workbook>'], ['xl/_rels/workbook.xml.rels', '<Relationships><Relationship Id="rId1" Type="x/worksheet" Target="worksheets/sheet1.xml"/></Relationships>'], ['xl/worksheets/sheet1.xml', '<worksheet><sheetData><row r="1"><c r="A1"><v>1</v></c><c r="XFD1"><v>2</v></c></row></sheetData></worksheet>']].map(([k, v]) => [k, Buffer.from(v)]));
+e = [await open([put('uzak.xlsx', xl)])];
+fs.copyFileSync(shp('dbf'), 'parca.dbf'); fs.copyFileSync(shp('prj'), 'parca.prj'); kirik('parca.shp', shp('shp'), b => b.writeInt32LE(-5, 100 + 8 + 44)); e.push(await open(['shp', 'dbf', 'prj'].map(k => path.resolve('parca.' + k))));
+e.push(await open([kirik('yalan.zip', F.zip, b => { let i = -1; while ((i = b.indexOf(Buffer.from([0x50, 0x4b, 1, 2]), i + 1)) >= 0) b.writeUInt32LE(9, i + 24); })]));
+ok('Boyu ya da biçimi yalan söyleyen dosya reddedilir', /1000 kolondan/.test(e[0]) && /parça sınırları/.test(e[1]) && /yazdığı boydan büyük/.test(e[2]), e);
 
 // 2) shapefile in a zip: projected, with Z, one ring with a hole, one shape of two parts
 e = await open([F.zip]);
@@ -190,6 +213,15 @@ ok('Sırasız anahtar: değer yoksa aktarım durur', r.chk?.errors.some(x => /Zo
 r = await press(`iaSet('fill_key',true)`);
 ok('Sırasız anahtar: istenirse en büyük değerden devam eder', r.res?.inserted === 2 && q(`select string_agg(id || ':' || ad, ' ' order by id) from ak_elle`) === '7:yedi 8:Bursa 9:Konya', q(`select * from ak_elle`));
 
+// 10b) the same keys again, into a plain and into a partitioned table: what is new and what is updated is counted right
+for (const [tablo, ad] of [['ak_duz', 'Düz tablo'], ['ak_bolum', 'Bölümlü tablo']]) {
+  const yaz = async (f, set, anahtar = `iaSet('col.0.to','id')`) => { await open([f]); const x = await press(`${old(tablo)};${anahtar};${set}`); return [x.res?.inserted, x.res?.updated, x.res?.skipped].join() + (x.msg || ''); };
+  const ne = () => q(`select string_agg(id || ':' || ad || ':' || deger, ' ' order by id) from ${tablo}`);
+  r = [await yaz(F.ek2, ''), ne(), await yaz(F.ek3, `iaSet('conflict','skip')`), ne(), await yaz(F.ek2, `iaSet('conflict','update')`)];
+  psql(`delete from ${tablo} where id = 102`); r.push(await yaz(F.ek3, `iaSet('conflict','update')`), ne(), await yaz(F.ek2, `iaSet('truncate',true)`), ne(), await yaz(F.ek, `iaSet('fill_key',true)`, ''), ne());
+  ok(ad + ': dur, atla, güncelle, boşalt ve anahtarı doldur yazar, eklenen / güncellenen / atlanan doğru sayılır', JSON.stringify(r) === JSON.stringify(['2,0,0', '100:Yüz:1 101:Yüz bir:2', '1,0,1', '100:Yüz:1 101:Yüz bir:2 102:Yüz iki:3', '0,2,0', '1,1,0', '100:Yüz yeni:10 101:Yüz bir:2 102:Yüz iki:3', '2,0,0', '100:Yüz:1 101:Yüz bir:2', '2,0,0', '100:Yüz:1 101:Yüz bir:2 102:Bursa:7 103:Konya:8.5']), r);
+}
+
 // 11) a cell that does not fit: found before anything is written
 e = await open([F.bozuk]);
 r = await press(old('ak_seri'), false);
@@ -207,6 +239,38 @@ ok('Hata olursa hiçbir satır yazılmaz ve neden söylenir', !r.res && /zaten v
 e = await open([F.zip]);
 r = await press(old('ak_hedef'));
 ok('Var olan geometri kolonu: kendi sistemine ve tipine çevrilir', r.res?.inserted === 3 && q(`select string_agg(distinct st_srid(geom) || ' ' || st_ndims(geom) || ' ' || geometrytype(geom), ',') || ' ' || round(sum(st_area(geom))) from ak_hedef`) === '5254 2 MULTIPOLYGON 14700', [r, q(`select st_asewkt(geom) from ak_hedef limit 1`)]);
+
+// 13a) a column that does not say its system: the rows already there decide, else the file's own; the report says which
+const sys = async (tablo, set = '', f = [F.zip]) => { await open(f); const x = await press(old(tablo) + ';' + set); return { to: x.chk?.geom?.to, w: (x.chk?.warns || []).join(' '), sayi: x.res?.inserted, hata: x.trim ? x : x.ready || x.msg || x.chk?.errors, tablo: q(`select string_agg(distinct st_srid(geom::geometry)::text, ',') || ' ' || round(st_xmin(st_extent(geom::geometry)) ) from ${tablo} where ad in ('İki parça', 'Düz')`) }; };
+r = await sys('ak_sys_tek');
+ok('Sistemi yazmayan kolon: tablodaki kayıtlar tek sistem kullanıyorsa şekiller ona dönüştürülür', r.sayi === 3 && r.to === 4326 && r.tablo === '4326 30' && /EPSG:4326/.test(r.w), r);
+ok('Sistemi yazmayan kolon: ekran "EPSG:0" demez, kararın Kontrol et\'te çıkacağını söyler', await (async () => { await open([F.zip]); await press(old('ak_sys_tek'), false); const x = await js(`return $('#main').innerText`); return !/EPSG:0/.test(x) && /koordinat sistemi tanımlı değil/.test(x); })());
+r = await sys('ak_sys_bos');
+ok('Sistemi yazmayan boş tablo: dosyanın sistemi kaybolmaz', r.sayi === 3 && r.to === 5254 && /^5254 5/.test(r.tablo) && /EPSG:5254/.test(r.w), r);
+r = await sys('ak_sys_kar');
+ok('Sistemi yazmayan kolon: kayıtlar karışıksa dosyanın sistemi yazılır ve söylenir', r.sayi === 3 && r.to === 5254 && /^5254 5/.test(r.tablo) && /birden çok/.test(r.w), r);
+r = await sys('ak_sys_sifir');
+ok('Kayıtları da sistemsiz tablo: karıştırılmaz, sistemin yazılmayacağı söylenir', r.sayi === 3 && r.to === 0 && /^0 5/.test(r.tablo) && /SRID 0/.test(r.w), r);
+r = await sys('ak_sys_sifir', `iaSet('truncate',true)`);
+ok('Kayıtları sistemsiz tablo boşaltılıyorsa dosyanın sistemi yazılır', r.sayi === 3 && r.to === 5254 && /^5254 5/.test(r.tablo), r);
+r = await sys('ak_sys_geog');
+ok('Sistemi yazmayan geography kolonu: 4326 olarak yazılır', r.sayi === 3 && r.to === 4326 && r.tablo === '4326 30', r);
+r = await sys('ak_sys_kural');
+ok('Kuralı SRID 0 isteyen eski tablo: boş da olsa kurala uyulur', r.sayi === 3 && r.to === 0 && /^0 5/.test(r.tablo) && /kuralı/.test(r.w), r);
+r = await sys('ak_sys_uzak', `iaSet('col.0.to','id')`);
+ok('Okunamayan uzak bölüm aktarımı durdurmaz, söylenir', r.sayi === 3 && r.to === 5254 && /okunamadı/.test(r.w) && q(`select string_agg(distinct st_srid(geom)::text, ',') || count(*) from only ak_sys_uzak1`) === '52543', r);
+// a .prj that fits no EPSG code
+for (const k of ['shp', 'dbf', 'cpg', 'shx']) fs.copyFileSync(shp(k), 'ozel.' + k);
+put('ozel.prj', fs.readFileSync(shp('prj'), 'utf8').trim().replace('TUREF / TM30', 'Yerel').replace('"central_meridian",30', '"central_meridian",31.25').replace(/,AUTHORITY\["EPSG","5254"\]\]$/, ']'));
+const ozel = ['shp', 'dbf', 'prj', 'cpg', 'shx'].map(k => path.resolve('ozel.' + k));
+psql('truncate ak_sys_sifir; insert into ak_sys_sifir(ad, geom) values (\'eski\', st_makepoint(500000, 4400000))');
+r = await sys('ak_sys_sifir', '', ozel);
+ok('EPSG kodu olmayan .prj, kayıtları sistemsiz tablo: koordinatlar olduğu gibi yazılır', r.sayi === 3 && r.to === 0 && /^0 5/.test(r.tablo) && /SRID 0/.test(r.w), r);
+r = await sys('ak_sys_yeni', '', ozel);
+ok('EPSG kodu olmayan .prj, boş tablo: sistem kaybolacağına kod istenir', r.sayi === undefined && /EPSG koduyla seç/.test(r.hata) && q('select count(*) from ak_sys_yeni') === '0', r);
+await open([F.zip]); r = await press(old('ak_sys_yeni'), false); psql(`insert into ak_sys_yeni(ad, geom) values ('araya giren', st_setsrid(st_makepoint(32, 39), 4326))`);
+r = [r.chk?.geom?.to, await js(`$('#msg').hidden=true;$('#ia-run').click();await until(()=>$('dialog.dlg'));$('dialog.dlg .go').click();await until(()=>ia.res||!$('#msg').hidden);return ia.res?'yazdı':$('#msg').textContent`), q('select count(*) from ak_sys_yeni')];
+ok('Tablo kontrolden sonra değişir de sistem kayarsa yazılmaz, yeniden kontrol istenir', r[0] === 5254 && /Yeniden kontrol et/.test(r[1]) && r[2] === '1', r);
 
 // 13b) a parent row that is not there: said before writing
 e = await open([F.cocuk]);
@@ -253,6 +317,19 @@ ok('Yetkisiz şema: yeni tablo oluşturulamaz', !!r3.error && q(`select count(*)
 r = await js(`await api('logout');tok=(await api('connect',{host:'127.0.0.1',port:${PORT},user:'dbmanager_user',password:'${OKU}',db:'demo',ssl:'prefer'})).token;try{await api('imp/begin',{cols:1});return 'açıldı'}catch(e){return e.message}`);
 ok('Okuyan kullanıcı aktarım yapamaz', /Aktarım kullanıcısı gerekli/.test(r), r);
 console.log('demo', await connect());
+// what is written is exactly what was checked and confirmed, whatever happens on the screen meanwhile
+psql('create table ak_bir(id serial primary key, ad text, deger numeric); create table ak_iki(id serial primary key, ad text, deger numeric)'); await js('await load()');
+for (const x of ['ak_bir', 'ak_iki']) { const w = yanitla('demo', YON); await js(`await api('yetki/ver',{yonetici:{},table:S.tables.find(t=>t.name==='${x}').oid})`); await w; }
+e = await open([F.ek]);
+r = await js(`const o={},b=S.tables.find(t=>t.name==='ak_bir').oid,i=S.tables.find(t=>t.name==='ak_iki').oid;iaAct('mode:old');iaSet('table','ak_bir');await until(()=>ia.tgt);await iaCheck();o.kontrol=ia.chk?.errors;
+  const q=iaRun();await until(()=>$('dialog.dlg'));palette();o.pal=!!$('#pal');ia.table=i;$('dialog.dlg .go').click();await q;o.ad=ia.res?.table;
+  iaDrop(ia);return o`);
+ok('Onay penceresi açıkken seçim değişse de yalnız onaylanan tabloya yazılır; hızlı bul onun üstüne açılmaz', r.kontrol?.length === 0 && r.pal === false && /ak_bir/.test(r.ad) && q('select (select count(*) from ak_bir) || $$ $$ || (select count(*) from ak_iki)') === '2 0', r);
+e = await open([F.ek]);
+r = await js(`const o={},b=S.tables.find(t=>t.name==='ak_bir').oid,i=S.tables.find(t=>t.name==='ak_iki').oid;iaAct('mode:old');iaSet('table','ak_bir');await until(()=>ia.tgt);await iaCheck();ia.table=i;await iaRun();o.not=$('#msg').textContent;o.dlg=!!$('dialog.dlg');o.chk=ia.chk;
+  show('dict');tabloIs('aktar',i);await until(()=>ia.tgt?.name==='ak_iki'||ia.terr||ia.table===i&&ia.tgt);o.hedef=T[ia.table]?.name;o.dosya=!!ia.src;return o`);
+ok('Kontrolden sonra değişen seçim yazılmaz, yeniden kontrol istenir; hızlı bulda seçilen tablo hedef olur, dosya kalır', /Seçim kontrolden sonra değişti/.test(r.not) && r.dlg === false && r.chk === null && r.hedef === 'ak_iki' && r.dosya === true, r);
+psql('drop table ak_bir, ak_iki'); await js('await load()');
 ok('İnceleme ekranları yeni tabloları görür', (await api('schema')).tables.some(x => x.name === 'ak_poly'));
 
 // 16) a database without PostGIS: text files as usual, shapes are left out and the screen says so
