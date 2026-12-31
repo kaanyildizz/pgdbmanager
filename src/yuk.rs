@@ -101,7 +101,7 @@ fn safe(s: &str, more: &str) -> bool {
     !s.is_empty() && s.len() < 200 && !s.starts_with('-') && s.chars().all(|c| c.is_ascii_alphanumeric() || more.contains(c))
 }
 /// Windows' own folder as Windows knows it, not as the environment says.
-fn sys(p: &str) -> PathBuf {
+pub(crate) fn sys(p: &str) -> PathBuf {
     #[link(name = "kernel32")]
     extern "system" {
         fn GetSystemDirectoryW(b: *mut u16, n: u32) -> u32;

@@ -14,7 +14,7 @@ const api = async (a, b = {}) => JSON.parse(await js(`try{return JSON.stringify(
 const ok = (name, v, more = '') => { if (!v) bad++; console.log(v ? 'OK  ' : 'FAIL', name, more); };
 await c('Runtime.enable'); await c('Log.enable');
 const OKU = 'okuyan-parola-12', YER = { host: '127.0.0.1', port: +PORT, db: 'demo', ssl: 'prefer' };
-yanitla('demo', process.env.PGPASSWORD); const kur = await api('yetki/kur', { ...YER, yonetici: {}, okuyan: OKU, yazan: 'yazan-parola-1234' }); kapat(); if (kur.error) ok('ilk kurulum', false, kur.error);
+yanitla('demo', process.env.PGPASSWORD); const kur = await api('yetki/kur', { ...YER, yonetici: {}, okuyan: OKU }); kapat(); if (kur.error) ok('ilk kurulum', false, kur.error);
 console.log(t.url, await js(`try{tok=(await api('connect',{host:'127.0.0.1',port:${PORT},user:'dbmanager_user',password:'${OKU}',db:'demo',ssl:'prefer'})).token;await load();return $('#info').textContent}catch(e){return e.message}`));
 const S = await api('schema'), T = x => S.tables.find(y => y.name === x) || S.tables.find(y => y.name.startsWith(x));
 const logs = () => psql('select count(*) from logs').out;
@@ -33,7 +33,7 @@ const Y = S.tables.find(y => y.name === 'yapi'), fz = await api('files', { table
 ok('bağlı dosyalar: yalnız yapi/YAPI ve doğru kod; kod metin de tamsayı da olabilir', fr === 'dogru-1,dogru-2,tam-1' && !(fz.hits || []).some(h => h.error), JSON.stringify(fz).slice(0, 160));
 const fc = await api('files', { table: Y.oid, conds: [{ col: 'objectid', op: '<=', val: '2' }] }); ok('bağlı dosyalar: filtre ile seçim', (fc.hits || []).map(h => h.count).sort().join() === '2,3', JSON.stringify(fc).slice(0, 160));
 ok('tokensız istek reddedilir', (await js(`const r=await fetch('/api/schema',{method:'POST',headers:{'content-type':'application/json','x-token':'x'},body:'{}'});return r.status`)) === 400);
-ok('tokensız aktarım isteği reddedilir', (await js(`const o=[];for(const [p,b] of [['begin','{"cols":1}'],['info','{}'],['srs','{"q":"4326"}'],['run','{"id":"x","cols":[]}']]){const r=await fetch('/api/imp/'+p,{method:'POST',headers:{'content-type':'application/json','x-token':'x'},body:b});o.push(r.status)}return o.join()`)) === '400,400,400,400');
+ok('Aktarım uçları kaldırıldı', (await js(`const o=[];for(const [p,b] of [['begin','{"cols":1}'],['info','{}'],['srs','{"q":"4326"}'],['run','{"id":"x","cols":[]}']]){const r=await fetch('/api/imp/'+p,{method:'POST',headers:{'content-type':'application/json','x-token':'x'},body:b});o.push(r.status)}return o.join()`)) === '404,404,404,404');
 // 2 planted functions, casts, views
 const b0 = pwned(), all = {};
 for (const x of S.tables) { for (const b of [{ search: 'a' }, {}]) { const r = await api('rows', { table: x.oid, ...b }); if (r.error) console.log('  rows', x.name.slice(0, 20), r.error); if (!b.search) all[x.oid] = r; } const k = all[x.oid].rows?.[0]?.key; if (k) { const back = await api('rows', { table: x.oid, keys: [k] }); ok('anahtar tek kaydı bulur: ' + JSON.stringify(x.name).slice(0, 24), back.rows?.length === 1, back.error || ''); for (const a of ['impact', 'script']) { const r = await api(a, { table: x.oid, keys: [k] }); if (r.error) console.log('  ' + a, x.name, r.error); } } }
@@ -107,18 +107,18 @@ const ndv = await js(`await load();const n=()=>VT().filter(t=>t.schema==='netdas
   const say=r.edges.reduce((x,e)=>x+e.count,0),x=(await sheets())[0][1].at(-1);return [...a,r.edges.some(e=>T[e.to].name==='charts'),msg,say>0&&$('.impact-total').textContent===nf(say)+' etkilenen kayıt',x[0]==='Gizlenen tablolar'&&x[3]===say]`);
 // quick find: everything that can be done with a table, however it is typed
 const ar = await js(`await load();const o={},ac=t=>{$('#pal')?.remove();palette();const i=$('#pal input');i.value=t;i.oninput();return [...document.querySelectorAll('#palr b')].map(b=>b.textContent)},enter=async(k={})=>{$('#pal').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,...k}));await ww(400)};
-  const Y=tn(S.tables.find(t=>t.name==='yapi').oid);o.ayni=['yapi','YAPI','yapı','Yapı'].map(t=>JSON.stringify(ac(t))).every((x,_,a)=>x===a[0]);o.is=ac('yapı').slice(0,5).map(x=>x.replace(Y,'T'));
+  const Y=tn(S.tables.find(t=>t.name==='yapi').oid);o.ayni=['yapi','YAPI','yapı','Yapı'].map(t=>JSON.stringify(ac(t))).every((x,_,a)=>x===a[0]);o.is=ac('yapı').slice(0,4).map(x=>x.replace(Y,'T'));
   o.iki=ac('yapı diyagram')[0].replace(Y,'T');await enter();o.er=[tab,T[sel]?.name,!!M.N[sel],er.hops];
   ac('yapi – indeks');await enter();o.idx=[tab,$('#ixq').value===Y];ac('orders katalog');await enter();o.kat=[tab,catalog.query];
-  ac('customers');await enter({ctrlKey:true});o.ctrl=[tab,T[sel]?.name];ac('yapı aktarım');await enter();o.akt=[tab,ia?.mode,T[ia?.table]?.name];ia=null;
+  ac('customers');await enter({ctrlKey:true});o.ctrl=[tab,T[sel]?.name];o.akt=ac('yapı aktarım').length;
   o.ekran=ac('indeks').includes('İndeksler');show('dict');o.excel=ac('excel');ac('eksik indeks');await enter();o.eksik=[tab,$('#ixstate').value];
   o.kolon=[...ac('customer_id'),...[...document.querySelectorAll('#palr small')].map(b=>b.textContent)].some(x=>/^Kolon/.test(x));o.yok=ac('olmayan_bir_ad').length;
   o.gizli=ac('dashboard')[0];await enter();o.acik=[nd,$('#pal input')?.value,document.querySelector('#palr b')?.textContent];$('#pal')?.close();grpSet('nd',false);
   const v=S.views[0];if(v){ac(tn(v.oid));const i=[...document.querySelectorAll('#palr b')].findIndex(b=>b.textContent===tn(v.oid));document.querySelectorAll('#palr button')[i]?.click();await ww(300);o.view=[tab,er.v]}
   // a few letters and Enter open a table, never a command; a command needs three letters
   o.kisa=ac('çı').some(x=>/^Çıkış/.test(x));ac('cust');await enter();o.on=[tab,T[sel]?.name];o.cik=!$('#app').hidden;return o`);
-ok('Hızlı bul: tabloyla yapılabilen her şey, harf farkı gözetmeden', ar.ayni === true && JSON.stringify(ar.is) === '["T – Diyagram","T – Kayıtlar","T – Katalog","T – İndeksler","T – Veri aktarımı"]' && ar.iki === 'T – Diyagram', JSON.stringify(ar));
-ok('Hızlı bul: seçilen işe doğrudan gider', JSON.stringify([ar.er, ar.idx, ar.kat, ar.ctrl, ar.akt, ar.eksik]) === '[["er","yapi",true,1],["idx",true],["dict","orders"],["er","customers"],["aktar","old","yapi"],["idx","Yok"]]', JSON.stringify(ar));
+ok('Hızlı bul: tabloyla yapılabilen her şey, harf farkı gözetmeden', ar.ayni === true && JSON.stringify(ar.is) === '["T – Diyagram","T – Kayıtlar","T – Katalog","T – İndeksler"]' && ar.iki === 'T – Diyagram', JSON.stringify(ar));
+ok('Hızlı bul: seçilen işe doğrudan gider', JSON.stringify([ar.er, ar.idx, ar.kat, ar.ctrl, ar.akt, ar.eksik]) === '[["er","yapi",true,1],["health",true],["dict","orders"],["er","customers"],0,["health","Yok"]]', JSON.stringify(ar));
 ok('Hızlı bul: ekran, işlem, kolon ve view bulunur; gizli gruptaki eşleşme söylenir ve açılır', ar.ekran && ar.excel?.[0] === 'Excel indir' && ar.kolon && ar.yok === 0 && /^Netcad Dashboards tablolarında \d eşleşme/.test(ar.gizli) && ar.acik?.[0] === true && ar.acik[1] === 'dashboard' && /dashboard/.test(ar.acik[2]) && JSON.stringify(ar.view) === '["er",true]', JSON.stringify(ar));
 ok('Hızlı bul: birkaç harf ve Enter tabloyu açar, komut çalıştırmaz', ar.kisa === false && ar.on?.[1] === 'customers' && ar.cik === true, JSON.stringify([ar.kisa, ar.on, ar.cik]));
 ok('Netcad Dashboards tabloları baştan gizli, kutuyla açılır, bağımlılık onları sayar', JSON.stringify(ndv) === JSON.stringify([1, true, '(5)', false, 6, true, 1, false, true, 'nd', true, true]), JSON.stringify(ndv));

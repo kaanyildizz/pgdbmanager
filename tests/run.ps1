@@ -1,14 +1,14 @@
 ﻿# Güvenlik ve silme testleri. Geçici PostgreSQL kümeleri kurar, işi bitince siler.
 # Gerçek veritabanına dokunmaz. Kullanım (depo kökünden):
-#   powershell -ExecutionPolicy Bypass -File tests\run.ps1            # testler, dördü yan yana
+#   powershell -ExecutionPolicy Bypass -File tests\run.ps1            # testler, üçü yan yana
 #   powershell -ExecutionPolicy Bypass -File tests\run.ps1 -Ekran     # ek olarak ekran görüntüleri
 #   powershell -ExecutionPolicy Bypass -File tests\run.ps1 -Sakla     # geçici klasörü silme
-#   powershell -ExecutionPolicy Bypass -File tests\run.ps1 -Tek imp   # yalnız biri: yetki, sec2, imp, sec
+#   powershell -ExecutionPolicy Bypass -File tests\run.ps1 -Tek sec   # yalnız biri: yetki, sec2, sec
 param([switch]$Ekran, [switch]$Sakla, [string]$Tek, [string]$PgBin = $(if ($env:PGBIN) { $env:PGBIN } else { 'C:\Program Files\PostgreSQL\17\bin' }))
 $ErrorActionPreference = 'Stop'
 if ($Tek) { trap { Write-Host "HATA: $_"; exit 1 } }
 $here = $PSScriptRoot; $root = Split-Path $here
-$hepsi = 'yetki', 'sec2', 'imp', 'sec', 'ekran'
+$hepsi = 'yetki', 'sec2', 'sec', 'ekran'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 foreach ($t in 'initdb', 'pg_ctl', 'psql', 'createdb') { if (-not (Test-Path "$PgBin\$t.exe")) { throw "$PgBin\$t.exe yok. -PgBin ile PostgreSQL bin klasörünü ver." } }
 
@@ -51,7 +51,7 @@ function Invoke-Pg([string]$db, [string[]]$a) {
 }
 function Start-App {
     $env:LOCALAPPDATA = "$tmp\lad"; $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=$dt"
-    $p = Start-Process "$root\target\debug\pgdbmanager.exe" -PassThru
+    $p = Start-Process "$root\target\debug\pgdbmanager.exe" -WindowStyle Hidden -PassThru
     $env:APP_TEST = $p.Id # whose password window the test answers
     $ErrorActionPreference = 'Continue'; & node "$here\hazir.mjs" $dt 2>&1 | ForEach-Object { Write-Host "$_" }; $up = -not $LASTEXITCODE; $ErrorActionPreference = 'Stop'
     if (-not $up) { Stop-App $p; throw "Uygulama açılmadı (DevTools $dt cevap vermedi)" }
@@ -86,7 +86,7 @@ try {
 
     switch ($Tek) {
         'ekran' { foreach ($d in 'demo', 'big') { $app = Start-App; Invoke-Node shot.mjs @($d); Stop-App $app; $app = $null }; Write-Host "Ekran görüntüleri: $tmp" }
-        # kullanıcılar ve yetkiler: ilk kurulum, tablo tablo yetki, parola korumaları. Eski sürümün açık ayar dosyası da devralınır
+        # kullanıcılar ve yetkiler: ilk kurulum, okuma yetkisi, parola korumaları. Eski sürümün açık ayar dosyası da devralınır
         'yetki' {
             New-Item -ItemType Directory "$tmp\lad\pgdbmanager" | Out-Null
             [IO.File]::WriteAllText("$tmp\lad\pgdbmanager\ayar.json", "{`"conn`":{`"host`":`"127.0.0.1`",`"port`":$port,`"db`":`"demo`",`"user`":`"postgres`",`"ssl`":`"prefer`"}}")
@@ -97,8 +97,6 @@ try {
             $lock = Start-Process "$PgBin\psql.exe" -ArgumentList '-h', '127.0.0.1', '-p', $port, '-U', 'demo', '-d', 'demo', '-c', '"begin; lock table kilitli; select pg_sleep(90)"' -PassThru -WindowStyle Hidden
             Start-Sleep 2; $app = Start-App; Invoke-Node sec2.mjs
         }
-        # veri aktarımı: her dosya türü ekrandan, sonuç psql ile okunur
-        'imp' { $app = Start-App; Invoke-Node imp.mjs }
         # injection, XSS, gerçek silme ve geri alma
         'sec' { $app = Start-App; Invoke-Node sec.mjs }
     }

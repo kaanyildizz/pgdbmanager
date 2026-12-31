@@ -1,15 +1,11 @@
-//! Who may do what. The review screens log in as a user that can only read. Veri aktarımı logs in as another
-//! one, which may write only to the tables given to it one by one. A user can not give itself rights, so an
-//! admin's login is asked for at exactly two moments: setup, and giving the right on a table. It opens one
-//! connection of its own, runs the fixed commands below and is dropped: it reaches no pool, token, file or log.
-use crate::{dial, imp, key, lit, qi, sor::sor, who, yazan, App, Conn, Gizli, R};
-use axum::{extract::State, http::HeaderMap, Json};
+//! Read-only login validation and initial setup.
+use crate::{dial, key, lit, qi, sor::sor, Conn, Gizli, R};
+use axum::Json;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio_postgres::{Client, GenericClient, Transaction};
 
 pub const OKUYAN: &str = "dbmanager_user";
-pub const YAZAN: &str = "dbmanager_aktarim";
 
 /// Roles this login is, or can become, that can do more than read and write the tables given to them.
 async fn guclu(cl: &Client) -> R<Vec<String>> {
@@ -93,14 +89,11 @@ async fn dene(tx: &Transaction<'_>, sql: &str) -> R<bool> {
     Ok(oldu)
 }
 /// Reading in one database: every schema and table of today, and what their owners make later. Not through
-/// pg_read_all_data: that role also reads the password hashes in pg_authid. The import user may only come in.
+/// pg_read_all_data: that role also reads the password hashes in pg_authid.
 /// Gives back what could not be given, in words, and whether the reading user can now read all of it.
 async fn oku_ver(tx: &Transaction<'_>, db: &str) -> R<(Vec<String>, bool)> {
     let d = qi(db);
-    // the file of an import is staged in a temporary table
-    for y in [format!("GRANT CONNECT ON DATABASE {d} TO {OKUYAN}"), format!("GRANT CONNECT, TEMPORARY ON DATABASE {d} TO {YAZAN}")] {
-        dene(tx, &y).await?;
-    }
+    dene(tx, &format!("GRANT CONNECT ON DATABASE {d} TO {OKUYAN}")).await?;
     // only what this admin may give: asking for one table more would refuse them all
     let q = "SELECT nspname::text, string_agg(format('%I.%I', nspname, relname), ', ') FILTER (WHERE relkind <> 'S'), string_agg(format('%I.%I', nspname, relname), ', ') FILTER (WHERE relkind = 'S')
              FROM pg_namespace n LEFT JOIN pg_class c ON relnamespace = n.oid AND relkind IN ('r', 'p', 'v', 'm', 'f', 'S')
@@ -145,14 +138,8 @@ async fn oku_ver(tx: &Transaction<'_>, db: &str) -> R<(Vec<String>, bool)> {
             sonra.join(", ")
         ));
     }
-    let q = "SELECT has_database_privilege($1::text::name, current_database(), 'CONNECT'), has_database_privilege($2::text::name, current_database(), 'CONNECT') AND has_database_privilege($2::text::name, current_database(), 'TEMPORARY')";
-    let r = tx.query_one(q, &[&OKUYAN, &YAZAN]).await?;
-    if !r.get::<_, bool>(1) {
-        soz.push(format!(
-            "{db}: {YAZAN} bu veritabanında aktarım yapamıyor; bağlanma ve geçici tablo yetkisini (CONNECT, TEMPORARY) veritabanının sahibi verebilir"
-        ));
-    }
-    if !r.get::<_, bool>(0) {
+    let q = "SELECT has_database_privilege($1::text::name, current_database(), 'CONNECT')";
+    if !tx.query_one(q, &[&OKUYAN]).await?.get::<_, bool>(0) {
         tam = false;
         soz.push(format!("{db}: {OKUYAN} bu veritabanına giremiyor; giriş yetkisini veritabanının sahibi verebilir"));
     }
@@ -168,17 +155,12 @@ pub struct Kur {
     yonetici: Yonetici,
     /// new passwords; empty = the user is there already and keeps the one it has
     okuyan: String,
-    yazan: String,
 }
-/// Makes the two users, or sets their passwords, and lets the reading one read in every database of the server.
+/// Sets up the reader in every database of the server.
 pub async fn kur(Json(k): Json<Kur>) -> R<Json<Value>> {
-    for p in [&k.okuyan, &k.yazan] {
-        if !p.is_empty() && (p.chars().count() < 12 || p.chars().any(char::is_control)) {
-            return Err("Yeni parolalar en az 12 karakter olmalı.".into());
-        }
-    }
-    if !k.okuyan.is_empty() && k.okuyan == k.yazan {
-        return Err("İki kullanıcının parolası birbirinden farklı olmalı.".into());
+    let p = &k.okuyan;
+    if !p.is_empty() && (p.chars().count() < 12 || p.chars().any(char::is_control)) {
+        return Err("Yeni parola en az 12 karakter olmalı.".into());
     }
     let yer = Conn {
         host: k.host,
@@ -191,17 +173,16 @@ pub async fn kur(Json(k): Json<Kur>) -> R<Json<Value>> {
         herhangi: false,
         tls_sart: true,
     };
-    let Some((mut cl, yonetici)) =
-        k.yonetici.ac(&format!("İlk kurulum: iki kısıtlı kullanıcı oluşturulacak. {OKUYAN} bu sunucudaki bütün veritabanlarını okuyabilecek."), yer).await?
-    else {
+    let Some((mut cl, yonetici)) = k.yonetici.ac(&format!("İlk kurulum: {OKUYAN} bu sunucudaki bütün veritabanlarını okuyabilecek."), yer).await? else {
         return Ok(Json(json!({"vazgecti": true})));
     };
-    if [&k.okuyan, &k.yazan].contains(&&yonetici.password.ac()) {
-        return Err("Yeni parolalar yönetici parolasından farklı olmalı.".into());
+    if k.okuyan == yonetici.password.ac() {
+        return Err("Yeni parola yönetici parolasından farklı olmalı.".into());
     }
     let tx = islem(&mut cl).await?;
     let (mut yap, mut soz, mut uyari) = (vec![], vec![], vec![]);
-    for (ad, parola) in [(OKUYAN, &k.okuyan), (YAZAN, &k.yazan)] {
+    {
+        let (ad, parola) = (OKUYAN, &k.okuyan);
         let q = "SELECT rolsuper OR rolcreaterole OR rolcreatedb OR rolreplication OR rolbypassrls FROM pg_roles WHERE rolname = $1::text";
         let var = tx.query_opt(q, &[&ad]).await?.map(|r| r.get::<_, bool>(0));
         // the password itself never travels: the server gets the salted SCRAM form it would store anyway
@@ -281,78 +262,5 @@ pub async fn kur(Json(k): Json<Kur>) -> R<Json<Value>> {
         }
     }
     soz.push(format!("{OKUYAN} bu sunucudaki {kac} veritabanının tamamını okuyabilir, hiçbirine yazamaz. Yeni bir veritabanı ya da tablo açan yeni bir kullanıcı olursa kurulumu yeniden çalıştır"));
-    soz.push(format!("{YAZAN} henüz hiçbir tabloya yazamaz; yetki tablo tablo Veri aktarımı ekranında verilir"));
     Ok(Json(json!({"yapilan": soz, "uyari": uyari})))
-}
-
-#[derive(Deserialize)]
-pub struct Gir {
-    password: Gizli,
-}
-/// The login of Veri aktarımı, kept beside the reading one until logout.
-pub async fn gir(State(app): State<App>, h: HeaderMap, Json(g): Json<Gir>) -> R<Json<Value>> {
-    let (t, c) = who(&app, &h)?;
-    let y = Conn { user: YAZAN.into(), password: g.password, ..c };
-    let cl = dial(&y, key(&y)).await?.take(); // a refused login leaves no session behind; the import opens its own
-    if !guclu(&cl).await?.is_empty() {
-        return Err(format!("{YAZAN} yönetici yetkisi taşıyor. Veri aktarımı yalnız kısıtlı bir kullanıcıyla çalışır.").into());
-    }
-    if ozet_okur(&cl, "").await? {
-        return Err(format!("{YAZAN} bütün kullanıcıların parola özetlerini okuyabiliyor. Bu yetki kaldırılmadan aktarım açılmaz.").into());
-    }
-    if let Some(o) = app.lock().unwrap().get_mut(&t) {
-        o.yaz = Some(y);
-    }
-    Ok(Json(json!({})))
-}
-
-#[derive(Deserialize)]
-pub struct Ver {
-    yonetici: Yonetici,
-    /// an existing table, or 0 and the schema a new table goes to
-    #[serde(default)]
-    table: u32,
-    #[serde(default)]
-    schema: String,
-    #[serde(default)]
-    update: bool,
-    #[serde(default)]
-    truncate: bool,
-    /// take back what was given for other tables before
-    #[serde(default)]
-    geri: bool,
-}
-/// Gives the import user what one import needs, and nothing else.
-pub async fn ver(State(app): State<App>, h: HeaderMap, Json(v): Json<Ver>) -> R<Json<Value>> {
-    let (_, c) = yazan(&app, &h)?;
-    let ne = if v.table != 0 { "Seçilen tabloya yazma yetkisi verilecek." } else { "Seçilen şemada yeni tablo oluşturma yetkisi verilecek." };
-    let Some((mut cl, _)) = v.yonetici.ac(ne, c).await? else { return Ok(Json(json!({"vazgecti": true}))) };
-    let tx = islem(&mut cl).await?;
-    let mut yap = vec![];
-    if v.geri {
-        let q = "SELECT DISTINCT format('REVOKE ALL ON %s %I.%I FROM ', CASE relkind WHEN 'S' THEN 'SEQUENCE' ELSE 'TABLE' END, nspname, relname)
-                 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace JOIN pg_roles r ON r.rolname = $1::text AND r.oid <> c.relowner
-                 WHERE EXISTS (SELECT FROM aclexplode(c.relacl) a WHERE a.grantee = r.oid)
-                    OR EXISTS (SELECT FROM pg_attribute t, aclexplode(t.attacl) a WHERE t.attrelid = c.oid AND a.grantee = r.oid)
-                 UNION ALL SELECT DISTINCT format('REVOKE ALL ON SCHEMA %I FROM ', nspname) FROM pg_namespace n JOIN pg_roles r ON r.rolname = $1::text,
-                 aclexplode(n.nspacl) a WHERE a.grantee = r.oid ORDER BY 1";
-        yap.extend(tx.query(q, &[&YAZAN]).await?.iter().map(|r| r.get::<_, String>(0) + YAZAN));
-    }
-    if v.table != 0 {
-        yap.extend(imp::haklar(&tx, v.table, v.update, v.truncate).await?);
-    } else {
-        let q = "SELECT pg_get_userbyid(nspowner)::text FROM pg_namespace WHERE nspname = $1::text AND nspname !~ '^pg_' AND nspname <> 'information_schema'";
-        let sahip = qi(tx.query_opt(q, &[&v.schema]).await?.ok_or("Şema bulunamadı")?.get(0));
-        let s = qi(&v.schema);
-        yap.push(format!("GRANT USAGE, CREATE ON SCHEMA {s} TO {YAZAN}"));
-        // the new table will belong to the import user; the schema's owner and the review screens must reach it
-        yap.push(format!("ALTER DEFAULT PRIVILEGES FOR ROLE {YAZAN} IN SCHEMA {s} GRANT ALL ON TABLES TO {sahip}"));
-        yap.push(format!("ALTER DEFAULT PRIVILEGES FOR ROLE {YAZAN} IN SCHEMA {s} GRANT ALL ON SEQUENCES TO {sahip}"));
-        yap.push(format!("ALTER DEFAULT PRIVILEGES FOR ROLE {YAZAN} IN SCHEMA {s} GRANT SELECT ON TABLES TO {OKUYAN}"));
-    }
-    for y in &yap {
-        tx.batch_execute(y).await?;
-    }
-    tx.commit().await?;
-    Ok(Json(json!({"yapilan": yap})))
 }

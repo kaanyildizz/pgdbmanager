@@ -1,0 +1,330 @@
+[
+  {
+    "id": "server",
+    "title": "Sunucu",
+    "checks": [
+      {
+        "id": "pg_version",
+        "title": "PostgreSQL sürümü",
+        "description": "Çalışan PostgreSQL sürümünü gösterir. Sürüm; desteklenen özellikleri, güvenlik yamalarını ve diğer kontrollerin davranışını belirler. Destek dışı (çok eski) sürümler güvenlik ve performans riski taşır."
+      },
+      {
+        "id": "postgis_version",
+        "title": "PostGIS sürümü",
+        "description": "Kurulu PostGIS sürümünü gösterir. Coğrafi işlevlerin ve uzamsal indekslerin kullanılabilirliğini belirler; PostgreSQL sürümüyle uyumlu olmalıdır."
+      },
+      {
+        "id": "system_status",
+        "title": "Yerel bilgisayarın CPU, bellek ve disk kullanımı",
+        "description": "Yerel bilgisayarın RAM, disk ve CPU kullanımını gösterir. Kaynak darboğazlarını (dolmak üzere olan disk, yetersiz bellek, yüksek CPU) erkenden görmeyi sağlar."
+      },
+      {
+        "id": "connection_activity",
+        "title": "Bağlantı durumları",
+        "description": "Aktif bağlantıların durum dağılımını (active/idle vb.) gösterir. Anormal bağlantı yığılmalarını ve uygulamanın bağlantıları düzgün kapatıp kapatmadığını anlamaya yarar."
+      },
+      {
+        "id": "tune_settings",
+        "title": "Bellek ve performans ayarları",
+        "description": "shared_buffers, work_mem, effective_cache_size gibi temel performans ayarlarını listeler. Varsayılan bırakılmış ayarlar performansı doğrudan etkiler; donanıma göre gözden geçirilmelidir."
+      },
+      {
+        "id": "netcad_programs",
+        "title": "Yerel Netcad ürünleri ve sürümleri",
+        "description": "Yerel bilgisayarda kurulu Netcad ürünlerini (Windows kayıt defterinden) listeler. Sürüm uyumluluğu ve kurulum envanteri için kullanılır."
+      },
+      {
+        "id": "disk_io",
+        "title": "Disk yazma ve checkpoint istatistikleri",
+        "description": "Arka plan yazıcı/checkpoint tampon istatistiklerini gösterir. Sık checkpoint veya yüksek disk yazımı, IO darboğazına ve performans düşüşüne işaret edebilir."
+      },
+      {
+        "id": "health_summary",
+        "title": "Sağlık özeti",
+        "description": "Veritabanının genel performans ve sağlık durumunu özetleyen birleşik bir rapordur. Tek bakışta genel durumu görmek için kullanılır."
+      },
+      {
+        "id": "recommendations",
+        "title": "İyileştirme önerileri",
+        "description": "Toplanan bulgulara göre iyileştirme önerileri sunar. Hangi alanlara öncelik verileceğini belirlemek için yol gösterir."
+      }
+    ]
+  },
+  {
+    "id": "objects",
+    "title": "Veritabanı nesneleri",
+    "checks": [
+      {
+        "id": "object_counts",
+        "title": "Nesne sayıları",
+        "description": "Tablo, view, index vb. nesnelerin toplam sayısını verir. Şemanın büyüklüğü ve karmaşıklığı hakkında genel bir fikir sağlar."
+      },
+      {
+        "id": "top_tables_by_rows",
+        "title": "En çok satır içeren tablolar",
+        "description": "En çok satıra sahip tabloları sıralar. Hızla büyüyen ana tabloları ve bölümleme/arşivleme gerektirebilecek alanları belirler."
+      },
+      {
+        "id": "top_tables_by_size",
+        "title": "Diskte en çok yer kaplayan tablolar",
+        "description": "Diskte en çok yer kaplayan tabloları sıralar. Disk planlaması ve olası bloat/şişme adaylarını görmek için kullanılır."
+      },
+      {
+        "id": "top_views_by_rows",
+        "title": "Tahmini satır sayısına göre view’lar",
+        "description": "Tahmini en çok satır döndüren view'leri sıralar (EXPLAIN tahmini). Ağır view'leri ve olası performans yüklerini belirler."
+      },
+      {
+        "id": "insert_count",
+        "title": "En sık çalışan INSERT sorguları",
+        "description": "En çok INSERT alan tabloları gösterir. Yazma yükünün nerede yoğunlaştığını ve index/bakım maliyetini anlamaya yarar."
+      },
+      {
+        "id": "slow_queries",
+        "title": "En yavaş sorgular",
+        "description": "Ortalama çalışma süresi en yüksek sorguları listeler. Optimize edildiğinde en çok kazanç sağlayacak sorguları belirlemek için en önemli performans aracıdır."
+      }
+    ]
+  },
+  {
+    "id": "tables",
+    "title": "Tablolar",
+    "checks": [
+      {
+        "id": "tables_without_pk",
+        "title": "Birincil anahtarı olmayan tablolar",
+        "description": "Birincil anahtarı olmayan tabloları listeler. PK olmadan satırlar benzersiz tanımlanamaz; replikasyon, güncelleme ve veri bütünlüğü sorunlarına yol açar."
+      },
+      {
+        "id": "multiple_btree",
+        "title": "Aynı kolondaki birden fazla B-tree indeksi",
+        "description": "Aynı kolona birden fazla B-Tree index tanımlanmış tabloları bulur. Gereksiz index, yazma maliyetini ve disk israfını artırır."
+      },
+      {
+        "id": "pks_string",
+        "title": "Metin türündeki birincil anahtarlar",
+        "description": "Birincil anahtarı metin (string) olan tabloları listeler. String PK index'i büyütür, join'leri yavaşlatır; sayısal PK genelde daha verimlidir."
+      },
+      {
+        "id": "table_column_count",
+        "title": "Tablo başına kolon sayısı",
+        "description": "Tabloların kolon sayılarını gösterir. Aşırı geniş tablolar (çok kolon) tasarım ve performans sorunlarına işaret edebilir."
+      },
+      {
+        "id": "yedek_tables",
+        "title": "Olası yedek tablolar",
+        "description": "Adı yedek/backup deseni taşıyan tabloları bulur. Unutulmuş yedek tabloları gereksiz yer kaplar ve karışıklık yaratır; temizlenmesi gerekebilir."
+      },
+      {
+        "id": "tables_without_serial_pk",
+        "title": "Sequence bağlantısı olmayan birincil anahtarlar",
+        "description": "Birincil anahtarı otomatik artan (serial/identity) olmayan tabloları listeler. Elle PK üretimi çakışma ve bütünlük riskini artırır."
+      }
+    ]
+  },
+  {
+    "id": "views",
+    "title": "View analizleri",
+    "checks": [
+      {
+        "id": "view_exec_times",
+        "title": "View sorgularının çalışma süreleri",
+        "description": "View'lerin ortalama çalışma sürelerini gösterir. Yavaş view'leri tespit edip optimize etmeye yarar."
+      },
+      {
+        "id": "view_column_count",
+        "title": "View başına kolon sayısı",
+        "description": "View'lerin kolon sayılarını gösterir. Aşırı geniş view'ler bakım ve performans açısından gözden geçirilmelidir."
+      },
+      {
+        "id": "views_with",
+        "title": "WITH kullanımı",
+        "description": "WITH (CTE) kullanan view'leri listeler. Eski PostgreSQL sürümlerinde CTE'ler optimize edilemeyip performansı düşürebilir; gözden geçirme adayıdır."
+      },
+      {
+        "id": "views_cast_coltype",
+        "title": "İki nokta çiftiyle (::) tip dönüşümü",
+        "description": ":: ile tip dönüşümü içeren view'leri bulur. Gereksiz/yanlış tip dönüşümleri index kullanımını engelleyip sorguyu yavaşlatabilir."
+      },
+      {
+        "id": "views_row_number",
+        "title": "ROW_NUMBER kullanımı",
+        "description": "ROW_NUMBER() kullanan view'leri listeler. Bu pencere fonksiyonları büyük veri kümelerinde maliyetli olabilir; performans gözden geçirme adayıdır."
+      },
+      {
+        "id": "views_join",
+        "title": "JOIN kullanımı",
+        "description": "JOIN içeren view'leri listeler. Join kolonlarının indexlenmesi ve join sayısı performans açısından kritiktir."
+      },
+      {
+        "id": "views_order_by",
+        "title": "ORDER BY kullanımı",
+        "description": "İçinde ORDER BY bulunan view'leri listeler. View içindeki sıralama, dış sorguda gereksizse boşuna maliyet yaratır."
+      },
+      {
+        "id": "views_group_by",
+        "title": "GROUP BY kullanımı",
+        "description": "GROUP BY içeren view'leri listeler. Toplulaştırma maliyetli olabilir; uygun index ve materyalize seçenekleri değerlendirilmelidir."
+      },
+      {
+        "id": "views_cast",
+        "title": "CAST veya :: ile tip dönüşümü",
+        "description": "CAST() veya :: kullanan view'leri listeler. Tip dönüşümleri index kullanımını engelleyebilir ve sorguyu yavaşlatabilir."
+      },
+      {
+        "id": "views_in_notin",
+        "title": "WHERE içinde IN veya NOT IN",
+        "description": "WHERE'de IN/NOT IN kullanan view'leri bulur. Özellikle NOT IN, büyük listelerde ve NULL'larla beklenmedik/yavaş sonuç üretebilir."
+      },
+      {
+        "id": "views_like_ilike",
+        "title": "WHERE içinde LIKE veya ILIKE",
+        "description": "WHERE'de LIKE/ILIKE kullanan view'leri bulur. Baştan joker (%) içeren desenler index kullanamaz ve tam tablo taraması yapar."
+      },
+      {
+        "id": "empty_views",
+        "title": "Kayıt döndürmeyen view’lar",
+        "description": "Hiç satır döndürmeyen view'leri listeler. Boş view'ler hatalı tanım, kullanılmayan nesne ya da veri eksikliğine işaret edebilir."
+      },
+      {
+        "id": "unqueried_views",
+        "title": "Sorgu istatistiklerinde görülmeyen view’lar",
+        "description": "Hiç sorgulanmamış view'leri listeler. Kullanılmayan nesneleri tespit edip temizlemeye yarar."
+      }
+    ]
+  },
+  {
+    "id": "geometry",
+    "title": "Geometri",
+    "checks": [
+      {
+        "id": "geometry_tables",
+        "title": "Geometri içeren tablo ve kolonlar",
+        "description": "Geometri kolonu içeren tabloları listeler. Uzamsal veri envanterini görmek ve diğer geometri kontrollerine zemin hazırlamak için kullanılır."
+      },
+      {
+        "id": "views_st_where",
+        "title": "WHERE içinde ST_ fonksiyonları",
+        "description": "WHERE koşulunda ST_ (PostGIS) fonksiyonu kullanan view'leri bulur. Uzamsal fonksiyonlar WHERE'de index kullanımını engelleyebilir; performans riskidir."
+      },
+      {
+        "id": "views_st_select",
+        "title": "SELECT içinde ST_ fonksiyonları",
+        "description": "SELECT listesinde ST_ fonksiyonu kullanan view'leri bulur. Satır başına ağır geometri hesapları büyük veri kümelerinde yavaşlığa yol açar."
+      },
+      {
+        "id": "constraints_on_poly",
+        "title": "Aynı kolondaki birden fazla CHECK kısıtı",
+        "description": "Üzerinde birden fazla constraint bulunan tabloları listeler. Fazla/çakışan kısıtlar yazma maliyetini ve bakım karmaşıklığını artırabilir."
+      },
+      {
+        "id": "geometry_control",
+        "title": "Geometri geçerliliği, tip, boyut ve SRID",
+        "description": "Seçilen tablolarda geometri geçerliliğini (ST_IsValid), tipini, boyutunu ve SRID'sini kontrol eder. Geçersiz geometriler uzamsal sorgularda hata veya yanlış sonuç üretir."
+      }
+    ]
+  },
+  {
+    "id": "indexes",
+    "title": "İndeksler",
+    "checks": [
+      {
+        "id": "index_count",
+        "title": "Tablo başına indeks sayısı",
+        "description": "En çok index'e sahip tabloları gösterir. Aşırı index yazma performansını düşürür ve disk kullanır; gereksiz olanlar gözden geçirilmelidir."
+      },
+      {
+        "id": "index_types",
+        "title": "İndeks türlerinin dağılımı",
+        "description": "Index'leri türlerine göre (btree, gist, gin vb.) dağıtır. Veri tipine uygun olmayan index türü performans kaybına yol açabilir."
+      },
+      {
+        "id": "geom_no_gist",
+        "title": "GiST indeksi eksik geometri kolonları",
+        "description": "Geometri kolonu olup uzamsal (GIST) index'i olmayan tabloları bulur. GIST index olmadan uzamsal sorgular çok yavaş çalışır."
+      },
+      {
+        "id": "view_join_no_index",
+        "title": "JOIN içeren view’ların kolon indeksleri",
+        "description": "View'lerdeki JOIN kolonlarının index durumunu kontrol eder. Indexsiz join kolonları sorguları ciddi ölçüde yavaşlatır."
+      },
+      {
+        "id": "index_usage_stats",
+        "title": "İndeks kullanım istatistikleri",
+        "description": "Index'lerin kullanım istatistiklerini (tarama sayısı) gösterir. Hiç kullanılmayan index'leri tespit edip kaldırarak yazma maliyetini azaltmaya yarar."
+      }
+    ]
+  },
+  {
+    "id": "workspace",
+    "title": "Netcad Workspace",
+    "checks": [
+      {
+        "id": "ws_view_perf",
+        "title": "Workspace view performansı",
+        "description": "Netcad workspace view'lerinin performansını Auth veritabanı üzerinden analiz eder. Yavaş workspace görünümlerini tespit etmeye yarar."
+      },
+      {
+        "id": "ws_table_perf",
+        "title": "Workspace tablo performansı",
+        "description": "Netcad workspace tablolarının çalışma zamanı performansını analiz eder. Tablo bazında darboğazları belirler."
+      },
+      {
+        "id": "ws_index",
+        "title": "Workspace indeksleri ve geometri geçerliliği",
+        "description": "Workspace'te kullanılan index'leri ve geometri geçerliliğini analiz eder. Eksik/etkisiz index ve geçersiz geometri kaynaklı yavaşlıkları bulur."
+      }
+    ]
+  },
+  {
+    "id": "maintenance",
+    "title": "Bakım ve sağlık",
+    "checks": [
+      {
+        "id": "txid_wraparound",
+        "title": "Tabloların işlem numarası yaşı",
+        "description": "PostgreSQL'de her satır bir transaction ID taşır. Bu yaş ~2 milyara ulaşırsa veritabanı yazma işlemini durdurur (XID wraparound). Yaşı yüksek tabloların autovacuum 'freeze' ile zamanında temizlenmesi gerekir. Erken fark etmek olası bir veritabanı duruşunu önler."
+      },
+      {
+        "id": "invalid_indexes",
+        "title": "Geçersiz indeksler",
+        "description": "CREATE INDEX CONCURRENTLY yarıda kalırsa index 'invalid' durumda kalır: sorgu planında kullanılmaz ama disk yer kaplar ve her yazmada güncellenir. Tespit edilip DROP + yeniden oluşturulmalıdır."
+      },
+      {
+        "id": "inactive_replication_slots",
+        "title": "Etkin olmayan replikasyon slotları ve biriken WAL",
+        "description": "Aktif olmayan replication slot'ları, abonesi bağlı olmasa bile WAL kayıtlarını saklamaya devam eder. Bu da pg_wal dizininin sessizce dolup diskin bitmesine ve veritabanının durmasına yol açabilir. Kullanılmayan slot'lar silinmelidir."
+      },
+      {
+        "id": "dead_tuples",
+        "title": "Ölü kayıt oranları",
+        "description": "UPDATE/DELETE sonrası eski satır sürümleri (ölü tuple) tabloyu şişirir; tarama ve index maliyetini artırır. Yüksek ölü oranı autovacuum'un yetişemediğini ve elle VACUUM gerekebileceğini gösterir."
+      },
+      {
+        "id": "vacuum_freshness",
+        "title": "Son VACUUM ve ANALYZE zamanları",
+        "description": "Autovacuum tabloları temizler ve planlayıcı için istatistik toplar. Uzun süre vacuum görmeyen tablo şişer; uzun süre analyze görmeyen tablonun istatistiği bayatlar ve planlayıcı yanlış (yavaş) plan seçer."
+      },
+      {
+        "id": "idle_in_transaction",
+        "title": "Açık işlemle bekleyen oturumlar",
+        "description": "Açık bırakılmış ('idle in transaction') transaction'lar kilit tutar ve autovacuum'un ölü satırları temizlemesini engeller. Uzun sürenler, tablo şişmesi ve kilitlenme sorunlarının başlıca sebebidir."
+      },
+      {
+        "id": "blocking_locks",
+        "title": "Kilit bekleyen ve engelleyen sorgular",
+        "description": "Bir oturum bir kaynağı kilitleyip uzun tutarsa diğerleri bekler. Bu liste kimin kimi beklettiğini gösterir; uygulamadaki takılma/timeout sorunlarının kök nedenini bulmak için kullanılır."
+      },
+      {
+        "id": "long_running_queries",
+        "title": "Uzun süren aktif sorgular",
+        "description": "Çok uzun süren aktif sorgular kaynak tüketir, kilit tutabilir ve vacuum'u geciktirir. Optimize edilmesi ya da gerekirse sonlandırılması gereken sorguları anlık olarak gösterir."
+      },
+      {
+        "id": "connection_saturation",
+        "title": "Bağlantı sınırı kullanımı",
+        "description": "Aktif bağlantı sayısı max_connections'a yaklaşırsa yeni bağlantılar reddedilir. Doluluk yüksekse bir bağlantı havuzu (ör. PgBouncer) kullanılması veya limitin gözden geçirilmesi gerekir."
+      }
+    ]
+  }
+]

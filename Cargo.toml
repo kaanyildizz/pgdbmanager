@@ -19,7 +19,7 @@ socket2 = "0.6"
 tao = "0.38"
 tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "sync"] }
 tokio-native-tls = "0.3"
-tokio-postgres = "0.7"
+tokio-postgres = { version = "0.7", features = ["with-serde_json-1"] }
 tower = { version = "0.5", features = ["util"] }
 webview2-com = "0.39" # same as wry uses
 windows-core = "0.62"

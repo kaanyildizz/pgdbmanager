@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 use tokio_postgres::{SimpleQueryMessage as M, Transaction};
 
 /// Run one of OUR fixed statements, get all cells as text.
-async fn text(tx: &Transaction<'_>, sql: &str) -> R<Value> {
+pub(crate) async fn text(tx: &Transaction<'_>, sql: &str) -> R<Value> {
     let (mut cols, mut rows): (Vec<String>, Vec<Vec<Option<String>>>) = (vec![], vec![]);
     for m in tx.simple_query(sql).await? {
         match m {
@@ -22,7 +22,7 @@ async fn text(tx: &Transaction<'_>, sql: &str) -> R<Value> {
 }
 
 /// Schema of an installed extension, quoted. A look-alike made by a user does not count.
-async fn ext(tx: &Transaction<'_>, name: &str) -> R<Option<String>> {
+pub(crate) async fn ext(tx: &Transaction<'_>, name: &str) -> R<Option<String>> {
     let q = "SELECT quote_ident(n.nspname) FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace WHERE e.extname = $1::text";
     Ok(tx.query_opt(q, &[&name]).await?.map(|r| r.get(0)))
 }

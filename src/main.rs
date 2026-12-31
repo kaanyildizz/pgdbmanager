@@ -2,9 +2,9 @@
 #![windows_subsystem = "windows"]
 //! No network port is opened. The window talks to this code inside the process.
 //! No SQL text ever comes from the page: only table ids, column names (checked) and bound values.
+mod analysis;
 mod baglan;
 mod gizli;
-mod imp;
 mod impact;
 mod sor;
 mod tools;
@@ -88,17 +88,11 @@ struct Conn {
     #[serde(skip)]
     tls_sart: bool,
 }
-/// The login of the review screens, which can only read, and the one of Veri aktarımı.
-struct Oturum {
-    oku: Conn,
-    yaz: Option<Conn>,
-}
-
 /// Why the program's folder could not be closed to other accounts, if it could not.
 static KLASOR: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
 
 /// Token -> login. Lives in memory only, never on disk.
-type App = Arc<Mutex<HashMap<String, Oturum>>>;
+type App = Arc<Mutex<HashMap<String, Conn>>>;
 
 pub fn token() -> R<String> {
     let mut b = [0u8; 16];
@@ -160,7 +154,7 @@ fn key(c: &Conn) -> String {
 fn forget() {
     POOL.lock().unwrap().clear();
     impact::forget();
-    imp::forget();
+
 }
 
 /// A kept connection if there is one, else a new one.
@@ -207,16 +201,9 @@ async fn ro(c: &mut Client) -> R<Transaction<'_>> {
 
 fn who(app: &App, h: &HeaderMap) -> R<(String, Conn)> {
     let t = h.get("x-token").and_then(|v| v.to_str().ok()).unwrap_or("");
-    let c = app.lock().unwrap().get(t).map(|o| o.oku.clone());
+    let c = app.lock().unwrap().get(t).cloned();
     c.map(|c| (t.to_string(), c)).ok_or_else(|| E("Oturum yok. Tekrar bağlan.".into()))
 }
-/// The login that may write: only for Veri aktarımı.
-fn yazan(app: &App, h: &HeaderMap) -> R<(String, Conn)> {
-    let (t, _) = who(app, h)?;
-    let c = app.lock().unwrap().get(&t).and_then(|o| o.yaz.clone());
-    c.map(|c| (t, c)).ok_or_else(|| E("Aktarım kullanıcısı gerekli.".into()))
-}
-
 async fn json_sql(c: &Conn, sql: &str) -> R<Response> {
     let mut cl = open(c).await?;
     let s: String = ro(&mut cl).await?.query_one(sql, &[]).await?.get(0);
@@ -236,7 +223,7 @@ async fn connect(State(app): State<App>, Json(c): Json<Conn>) -> R<Json<Value>> 
     let t = token()?;
     let mut m = app.lock().unwrap();
     m.clear(); // one window, one login
-    m.insert(t.clone(), Oturum { oku: c, yaz: None });
+    m.insert(t.clone(), c);
     Ok(Json(json!({"token": t})))
 }
 
@@ -250,8 +237,7 @@ async fn switch(State(app): State<App>, h: HeaderMap, Json(q): Json<Db>) -> R<Js
     forget();
     denetle(&c).await?;
     if let Some(o) = app.lock().unwrap().get_mut(&t) {
-        o.yaz = o.yaz.take().map(|y| Conn { db: c.db.clone(), ..y });
-        o.oku = c;
+        *o = c;
     }
     Ok(Json(json!({})))
 }
@@ -411,7 +397,14 @@ async fn index() -> R<Response> {
     let csp = format!(
         "default-src 'none'; script-src 'nonce-{n}'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
     );
-    let js = [include_str!("app.js"), include_str!("import.js"), include_str!("yetki.js"), include_str!("aktar.js"), include_str!("yukselt.js")].join("\n");
+    let js = [
+        include_str!("app.js"),
+        include_str!("analysis.js"),
+        include_str!("yetki.js"),
+        include_str!("yukselt.js"),
+    ]
+    .join("\n");
+    let js = js.replace("/* HEALTH_CHECKS */", include_str!("checks.json"));
     let script = format!("<script nonce=\"{n}\">{js}</script>");
     let html = include_str!("index.html").replacen("<!-- APP_SCRIPT -->", &script, 1);
     let head =
@@ -437,19 +430,11 @@ fn router() -> Router {
         .route("/api/script", post(script))
         .route("/api/orphans", post(tools::orphans))
         .route("/api/pdf", post(pdf))
+        .route("/api/analysis", post(analysis::run))
         .route("/api/reports", post(tools::reports))
         .route("/api/geo", post(tools::geo))
         .route("/api/objs", post(tools::objs))
         .route("/api/yetki/kur", post(yetki::kur))
-        .route("/api/yetki/gir", post(yetki::gir))
-        .route("/api/yetki/ver", post(yetki::ver))
-        .route("/api/imp/info", post(imp::info))
-        .route("/api/imp/srs", post(imp::srs))
-        .route("/api/imp/begin", post(imp::begin))
-        .route("/api/imp/rows", post(imp::rows))
-        .route("/api/imp/check", post(imp::check))
-        .route("/api/imp/run", post(imp::run))
-        .route("/api/imp/cancel", post(imp::cancel))
         .route("/api/yuk/kurulum", post(yuk::kurulum))
         .route("/api/yuk/guven", post(yuk::guven))
         .route("/api/yuk/parola", post(yuk::parola))

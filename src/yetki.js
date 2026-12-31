@@ -1,7 +1,5 @@
-/* ---- Users and rights ----
-   The app never works as "postgres". An admin's login is needed for exactly two things: first setup, and the
-   write right on a table. The program asks for it in a window of its own (sor.rs); this page never sees it. */
-const OKUYAN = 'dbmanager_user', YAZAN = 'dbmanager_aktarim';
+// The administrator password is collected by the native setup dialog.
+const OKUYAN = 'dbmanager_user';
 // the certificate to accept, when the program refused the server because it looks different than before
 const yeniIz = m => /TLS sertifikası değişmiş/.test(m) ? m.match(/[0-9a-f]{64}/)[0] : /şimdi şifresiz yanıt/.test(m) ? '-' : '';
 const IZ_KABUL = 'Değişiklik bilinçli, kabul et';
@@ -42,27 +40,29 @@ function parolaUret() {
   while (o.length < 24) for (const x of crypto.getRandomValues(new Uint8Array(32))) if (x < h.length * 4 && o.length < 24) o.push(h[x % h.length]);
   return o.join('');
 }
-// First setup for a server and database: two limited users. Gives back the reader's new password for the login form.
+// First setup for a server and database: reader account. Gives back the reader's new password for the login form.
 async function kurulumBox(yer) {
   if (!yer.host || !yer.port || !yer.db) { msg('Önce sunucu, port ve veritabanı adını yaz.', 1); return null; }
   let okuyan = '';
   const alan = (n, ad) => `<label class="fld"><span><b>${ad}</b> parolası</span><input name="${n}" type="password" minlength="12" autocomplete="off" spellcheck="false"></label>`;
-  const r = await yoneticiBox({title: 'İlk kurulum', ok: 'Kullanıcıları oluştur',
-    html: `<p><b>${esc(yer.db)}</b> · ${esc(yer.host)}:${esc(yer.port)}</p><p>Uygulama <b>postgres</b> ile çalışmaz. Yönetici olarak bir kez girilir, iki kısıtlı kullanıcı oluşturulur ve o bağlantı kapatılır: <b>${OKUYAN}</b> bu sunucudaki <b>bütün veritabanlarını</b> okur ama hiçbirine yazamaz, <b>${YAZAN}</b> yalnız senin seçtiğin tabloya yazar.</p>`,
-    extra: `<div class="two">${alan('okuyan', OKUYAN)}${alan('yazan', YAZAN)}</div>
-      <p class="dim small">En az 12 karakter. Kullanıcı zaten varsa boş bırakılan parola değişmez. <button type="button" class="txt" data-uret>Güçlü parola üret</button></p><p class="warnline" data-not hidden>Parolaları şimdi güvenli bir yere not et; bir daha gösterilmez.</p>`,
-    ready: f => f.querySelector('[data-uret]').onclick = () => { for (const k of ['okuyan', 'yazan']) { f[k].type = 'text'; f[k].value = parolaUret(); } f.querySelector('[data-not]').hidden = false; f.okuyan.select(); },
-    call: (yonetici, f) => { okuyan = f.okuyan.value; return api('yetki/kur', {host: yer.host, port: +yer.port, db: yer.db, ssl: yer.ssl || 'prefer', yonetici, okuyan, yazan: f.yazan.value}); }});
+  const r = await yoneticiBox({title: 'İlk kurulum', ok: 'Okuma yetkilerini ayarla',
+    html: `<p><b>${esc(yer.db)}</b> · ${esc(yer.host)}:${esc(yer.port)}</p><p>İlk kurulum <b>${OKUYAN}</b> hesabına bu sunucudaki veritabanlarını okuma yetkisi verir.</p>`,
+    extra: `${alan('okuyan', OKUYAN)}
+      <p class="dim small">En az 12 karakter. Kullanıcı zaten varsa boş bırakılan parola değişmez. <button type="button" class="txt" data-uret>Güçlü parola üret</button></p><p class="warnline" data-not hidden>Parolayı şimdi güvenli bir yere not et; bir daha gösterilmez.</p>`,
+    ready: f => f.querySelector('[data-uret]').onclick = () => { f.okuyan.type = 'text'; f.okuyan.value = parolaUret(); f.querySelector('[data-not]').hidden = false; f.okuyan.select(); },
+    call: (yonetici, f) => { okuyan = f.okuyan.value; return api('yetki/kur', {host: yer.host, port: +yer.port, db: yer.db, ssl: yer.ssl || 'prefer', yonetici, okuyan}); }});
   if (!r) return null;
   await bilgiBox('Kurulum tamam', `<ul>${r.yapilan.map(x => `<li>${esc(x)}.</li>`).join('')}</ul>${r.uyari.map(x => `<p class="warnline">${esc(x)}</p>`).join('')}<p>Yönetici bağlantısı kapatıldı, parolası saklanmadı.</p>`);
   return {okuyan};
 }
-// The right to write: on one table, or to make a new table in one schema. Nothing wider.
-function yetkiBox({table = 0, schema = '', update = false, truncate = false}) {
-  const ad = table ? tn(table) : schema, baska = (INF?.yaz || []).filter(x => !table || x !== INF.target?.name);
-  const ne = table ? ['kayıt ekleme ve okuma', update && 'güncelleme', truncate && 'boşaltma', 'anahtar sırasını kullanma', 'bağlı olduğu tabloların yalnız anahtar kolonlarını okuma'].filter(Boolean) : ['yeni tablo oluşturma'];
-  return yoneticiBox({title: 'Yazma yetkisi ver', ok: 'Yetki ver',
-    html: `<p><b>${YAZAN}</b> kullanıcısına yalnız <b>${esc(ad)}</b> ${table ? 'tablosu' : 'şeması'} için verilecek: ${ne.join(', ')}.</p>`,
-    extra: baska.length ? `<label class="ck"><input type="checkbox" name="geri">Daha önce verilen yetkileri geri al: ${esc(baska.slice(0, 5).join(', '))}${baska.length > 5 ? ` ve ${baska.length - 5} tablo daha` : ''}</label>` : '',
-    call: (yonetici, f) => api('yetki/ver', {yonetici, table, schema, update, truncate, geri: !!f.geri?.checked})});
+
+function confirmBox(title, html, ok = 'Tamam') {
+  return new Promise(done => {
+    const d = document.createElement('dialog'); d.className = 'dlg';
+    d.innerHTML = `<h2>${esc(title)}</h2><div class="dlg-body">${html}</div><div class="filter-actions"><button type="button" data-v="">Vazgeç</button><button type="button" class="go" data-v="1">${esc(ok)}</button></div>`;
+    document.body.append(d); let v = false;
+    d.onclick = e => { const b = e.target.closest('[data-v]'); if (b) { v = !!b.dataset.v; d.close(); } };
+    d.onclose = () => { d.remove(); done(v); };
+    d.showModal(); d.querySelector('[data-v=""]').focus();
+  });
 }

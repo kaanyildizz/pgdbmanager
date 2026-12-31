@@ -6,11 +6,10 @@ const COL={c:'#b3261e',n:'#c77700',d:'#c77700',a:'#5b3fa0',r:'#5b3fa0'};
 const TABS={er:['Diyagram','Tabloya tıkla, sürükle, tekerlekle yaklaş.','M4 4h6v5H4zM14 15h6v5h-6zM7 9v8h7'],
   imp:['Bağımlılık','Kayıt seç, silinirse hangi kayıtların etkileneceğini gör. Hiçbir şey silinmez.','M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13M10 11v5M14 11v5'],
   dict:['Tablo kataloğu','Tablo ya da kolon adıyla ara. Şemalara göre tablolar ve tahmini kayıt sayıları.','M5 4h12a2 2 0 012 2v14H7a2 2 0 01-2-2zM9 9h6M9 13h6'],
-  idx:['İndeksler','İlişki kolonlarındaki indeksleri ve mekânsal kolonlardaki GIST indekslerini kontrol et.','M4 6h16M4 12h16M4 18h16'],
+  health:['Sağlık Analizi','netDBHealth kontrollerini seçip çalıştırın. Sonuçları PDF veya Excel olarak alabilirsiniz.','M2 12h5l3-8 4 16 3-8h5'],
   dash:['Pano','Veritabanının durumu grafiklerle. Sayılar istatistik tablolarından gelir, kayıt okunmaz. Çubuğa tıklayınca katalog o tabloya göre filtrelenir.','M5 20V11M12 20V5M19 20v-6M3 20h18'],
-  aktar:['Veri aktarımı','CSV, Excel, Shapefile, GeoJSON ya da KML dosyasını bir tabloya aktar. Önce denenir, sonra tek işlemde yazılır.','M12 4v11M7 10l5 5 5-5M5 20h14'],
   yukselt:['Sürüm yükseltme','PostgreSQL ve PostGIS\'i aynı sunucuda yeni sürüme taşı. Yedek, birebir doğrulama ve geri dönüş dahil.','M12 20V9M7 13l5-5 5 5M5 4h14']};
-const MENU=[['Veritabanı yapısı','dict','er','idx','dash'],['Kayıt analizi','imp'],['Veri','aktar'],['Sunucu','yukselt']],LISTED=['er','imp'];
+const MENU=[['Veritabanı yapısı','dict','er','health','dash'],['Kayıt analizi','imp'],['Sunucu','yukselt']],LISTED=['er','imp'];
 // Kept on this computer in ayar.json (the window keeps no browser storage): last connections, diagram layouts, metadata links.
 let MEM={},memT=0,BILGI={};
 const memSave=()=>{clearTimeout(memT);memT=setTimeout(()=>fetch('/api/mem',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(MEM)}).then(r=>r.ok||r.json().then(e=>msg(e.error,1)),()=>{}),300)};
@@ -81,7 +80,7 @@ function login(){
   yk=null;clearTimeout(ykT);
   $('#app').hidden=true;$('#login').hidden=false;const l={host:'localhost',port:5432,db:'postgres',ssl:'prefer',...MEM.conn},rec=(MEM.recent||[]).filter(r=>r&&r.host);
   if(!l.user||l.user==='postgres')l.user=OKUYAN;// what an older version remembered
-  $('#login').innerHTML=`<form><svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#246a70"/><g fill="none" stroke="#fff" stroke-width="3.5"><ellipse cx="32" cy="19" rx="15" ry="6"/><path d="M17 19v26c0 3.3 6.7 6 15 6s15-2.7 15-6V19M17 32c0 3.3 6.7 6 15 6s15-2.7 15-6"/></g></svg><h1>Veritabanına bağlan</h1><p class="sub">İnceleme ekranları yalnız okur. Veritabanına yalnız Veri aktarımı, sen onaylayınca yazar. Sürüm yükseltme her kritik adımı ayrıca sorar.</p>
+  $('#login').innerHTML=`<form><svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#246a70"/><g fill="none" stroke="#fff" stroke-width="3.5"><ellipse cx="32" cy="19" rx="15" ry="6"/><path d="M17 19v26c0 3.3 6.7 6 15 6s15-2.7 15-6V19M17 32c0 3.3 6.7 6 15 6s15-2.7 15-6"/></g></svg><h1>Veritabanına bağlan</h1><p class="sub">İnceleme ekranları yalnız okur. Sürüm yükseltme her kritik adımı ayrıca sorar.</p>
   <div class="two"><label>Sunucu<input name="host" required value="${esc(l.host)}"></label><label>Port<input name="port" inputmode="numeric" pattern="[0-9]+" required value="${esc(l.port)}"></label></div>
   <label>Veritabanı<input name="db" required value="${esc(l.db)}"></label><label>Kullanıcı<input name="user" required value="${esc(l.user)}"></label>
   <label>Parola<input name="password" type="password" autocomplete="off"></label>
@@ -178,7 +177,7 @@ function metadataSay(m){
 function bindMetadata(){
   const input=$('#meta-file'),button=$('#meta-load'),schema=S,at=tab;
   // the list of open options stays open, so the result is seen where the button was
-  const again=()=>{er.pos={};er.vb=null;erMem.clear();keepMeta();keepLayout();show(tab);const o=$('.er-options');if(o)o.open=true};
+  const again=()=>{er.pos={};er.vb=null;erMem.clear();keepMeta();keepLayout();if(tab==='health')return indexView();show(tab);const o=$('.er-options');if(o)o.open=true};
   button.onclick=()=>input.click();
   input.onchange=async()=>{
     const file=input.files[0];if(!file)return;
@@ -215,16 +214,17 @@ function indexView(){
   }
   for(const x of group.values())rows.push([x[0],x[1],x[2],x[3],[...x[4]].sort((a,b)=>a.localeCompare(b,'tr')).join('\n')||'—']);
   rows.sort((a,b)=>a[0].localeCompare(b[0],'tr')||a[1].localeCompare(b[1],'tr'));
-  $('#main').innerHTML=`<div class="bar"><input id="ixq" type="search" placeholder="Tablo veya kolon" aria-label="Tablo veya kolon"><select id="ixstate" aria-label="İndeks durumu">${opts([['','Tüm durumlar'],['Var','İndeks var'],['Yok','İndeks yok']],'')}</select><select id="ixtype" aria-label="İndeks türü">${opts([['','Tüm türler'],['B-tree','B-tree'],['Hash','Hash'],['GIST','GIST']],'')}</select><span class="sp"></span>${metadataControls()}</div><div id="doc" class="card lst-card"></div>`;
+  $('#health-index').innerHTML=`<div class="bar"><input id="ixq" type="search" placeholder="Tablo veya kolon" aria-label="Tablo veya kolon"><select id="ixstate" aria-label="İndeks durumu">${opts([['','Tüm durumlar'],['Var','İndeks var'],['Yok','İndeks yok']],'')}</select><select id="ixtype" aria-label="İndeks türü">${opts([['','Tüm türler'],['B-tree','B-tree'],['Hash','Hash'],['GIST','GIST']],'')}</select><span class="sp"></span>${metadataControls()}</div><div id="ix-doc" class="card lst-card"></div>`;
+
   let page=0;const size=200;// a big database has thousands of these: one page at a time
   function render(){
     const query=fold($('#ixq').value.trim()),status=$('#ixstate').value,type=$('#ixtype').value;
     const match=rows.filter(r=>(!type||type===r[2])&&(!status||status===r[3])&&[r[0],r[1],r[4]].some(v=>fold(v).includes(query)));
     const miss=match.filter(r=>r[3]==='Yok').length;IXR=match;page=Math.min(page,Math.max(0,Math.ceil(match.length/size)-1));const from=page*size,part=match.slice(from,from+size);
-    $('#doc').innerHTML=match.length?`<p class="ix-sum">${nf(match.length)} kolon grubu · ${miss?`<b>${nf(miss)} tanesinde indeks yok</b>`:'hepsinde indeks var'}</p><div class="lst">${indexTable(part)}</div>${match.length>size?`<div class="catalog-foot"><span>${nf(from+1)}–${nf(from+part.length)} / ${nf(match.length)} kolon grubu</span><button data-ixp="-1" ${from?'':'disabled'}>‹ Önceki</button><button data-ixp="1" ${from+size<match.length?'':'disabled'}>Sonraki ›</button></div>`:''}`:'<div class="none">Filtreye uyan indeks kaydı yok.</div>';
+    $('#ix-doc').innerHTML=match.length?`<p class="ix-sum">${nf(match.length)} kolon grubu · ${miss?`<b>${nf(miss)} tanesinde indeks yok</b>`:'hepsinde indeks var'}</p><div class="lst">${indexTable(part)}</div>${match.length>size?`<div class="catalog-foot"><span>${nf(from+1)}–${nf(from+part.length)} / ${nf(match.length)} kolon grubu</span><button data-ixp="-1" ${from?'':'disabled'}>‹ Önceki</button><button data-ixp="1" ${from+size<match.length?'':'disabled'}>Sonraki ›</button></div>`:''}`:'<div class="none">Filtreye uyan indeks kaydı yok.</div>';
   }
   $('#ixq').oninput=$('#ixstate').onchange=$('#ixtype').onchange=()=>{page=0;render()};
-  $('#doc').onclick=e=>{const b=e.target.closest('[data-ixp]');if(b){page+=+b.dataset.ixp;render();$('#doc .lst')?.scrollTo(0,0)}};
+  $('#ix-doc').onclick=e=>{const b=e.target.closest('[data-ixp]');if(b){page+=+b.dataset.ixp;render();$('#ix-doc .lst')?.scrollTo(0,0)}};
   render();bindMetadata();
 }
 
@@ -245,17 +245,17 @@ async function refresh(){
   metadata.links=metadata.links.filter(f=>T[f.child]&&T[f.parent]);if(sel&&!T[sel]&&!VW[sel])sel=0;if(im.t&&!T[im.t])im=newIm();er.pos={};er.vb=null;
   $('#dbs').innerHTML=opts(S.dbs.map(d=>[d,d]),S.db);info()}
 async function load(){
-  adopt(await api('schema'));erMem.clear();metadata={links:[],file:'',skipped:0};catalog={schema:'',query:'',page:0};im=newIm();restoreMem();iaDrop(ia);ia=null;INF=null;
+  adopt(await api('schema'));erMem.clear();metadata={links:[],file:'',skipped:0};catalog={schema:'',query:'',page:0};im=newIm();restoreMem();
   sel=0;er={...er,schema:'',hops:99,pos:{},vb:null};
   $('#login').hidden=true;$('#login').innerHTML='';$('#app').hidden=false;$('#dbs').innerHTML=opts(S.dbs.map(d=>[d,d]),S.db);info();show(tab)}
 const hub=()=>VT().map(t=>[links(t.oid),t.oid]).sort((a,b)=>b[0]-a[0])[0]?.[1]||0;
 // show or hide a group everywhere; the boxes are on the catalog screen
 function grpSet(g,v){if(g==='tapu')tapu=v;else nd=v;er.pos={};er.vb=null;if(!vis(sel)){sel=0;im=newIm()}info()}
 function info(){$('#info').innerHTML=[`PG ${S.version.split(' ')[0]}`,S.size,`${nf(VT().length)} tablo`].map(x=>`<span>${esc(x)}</span>`).join(' · ')}
-function show(t){tab=t;
+function show(t){tab=t;healthResults=[];
   $('#nav').innerHTML=MENU.map(([g,...k])=>`<b>${g}</b>`+k.map(x=>`<button data-t="${x}" class="${x===t?'on':''}"${x===t?' aria-current="page"':''} title="${TABS[x][0]}"><svg viewBox="0 0 24 24"><path d="${TABS[x][2]}"/></svg><span>${TABS[x][0]}</span></button>`).join('')).join('');
-  $('#ttl').textContent=TABS[t][0];$('#sub').textContent=$('#sub').title=TABS[t][1];$('#svg').hidden=$('#png').hidden=t!=='er';$('#xlsx').hidden=t==='er'||t==='yukselt';$('#out').hidden=t==='aktar';closeChooser();$('#chooser').hidden=!LISTED.includes(t);if(LISTED.includes(t))chooserLabel();
-  ({er:erView,imp:impOpen,dict:dictView,idx:indexView,dash:dashView,aktar:aktarView,yukselt:yukseltView})[t]()}
+  $('#ttl').textContent=TABS[t][0];$('#sub').textContent=$('#sub').title=TABS[t][1];$('#svg').hidden=$('#png').hidden=t!=='er';$('#xlsx').hidden=t==='er'||t==='yukselt';closeChooser();$('#chooser').hidden=!LISTED.includes(t);if(LISTED.includes(t))chooserLabel();
+  ({er:erView,imp:impOpen,dict:dictView,health:healthView,dash:dashView,yukselt:yukseltView})[t]()}
 function chooserLabel(){$('#choose').textContent=(tab==='er'&&er.hops===99?'Tüm tablolar':sel?tn(sel):'Tablo seç')+' ▾'}
 function closeChooser(){$('#list').hidden=true;$('#choose').setAttribute('aria-expanded','false')}
 $('#choose').onclick=()=>{if(!$('#list').hidden){closeChooser();return}$('#list').hidden=false;$('#choose').setAttribute('aria-expanded','true');$('#lq').value='';list();$('#lq').focus()};
@@ -698,8 +698,9 @@ function xlsx(sheets){const used=new Set,H='<?xml version="1.0" encoding="UTF-8"
     ...sheets.map(([,rows],i)=>[`xl/worksheets/sheet${i+1}.xml`,sheetXml(rows)])])}
 // what the open screen shows, as sheets: [name, rows], first row = headers
 async function sheets(){
+  if(tab==='health'&&!showingIndexTable())return healthSheets();
   if(tab==='dict')return[['Tablolar',[['Şema','Tablo','Tahmini kayıt sayısı','Eşleşen kolonlar'],...catalogTables().map(t=>[t.schema,t.name,t.rows??'',t.hit?.join(', ')||''])]]];
-  if(tab==='idx'){if(!IXR)throw Error('Önce İndeksler ekranını aç');return[['İndeksler',[['Tablo','Kolon','Tür','İndeks','İlişkili tablolar'],...IXR.map(r=>[r[0],r[1],r[2],r[3],r[4].replace(/\n/g,', ')])]]]}
+  if(tab==='health'){if(!IXR?.length)throw Error('Filtreye uyan indeks kaydı yok.');return[['İndeksler',[['Tablo','Kolon','Tür','İndeks','İlişkili tablolar'],...IXR.map(r=>[r[0],r[1],r[2],r[3],r[4].replace(/\n/g,', ')])]]]}
   if(tab==='dash'){if(!DS)throw Error('Pano henüz yüklenmedi');const ts=DS.st.tables.filter(t=>T[t.oid]?vis(t.oid):visRel(t.schema,t.rel));
     return[['Tablolar',[['Tablo','Veri (bayt, tahmini)','TOAST (bayt, tahmini)','İndeks (bayt, tahmini)','Canlı kayıt','Ölü kayıt','Tam tarama','Tam taramada okunan','İndeksle okuma','Eklenen','Güncellenen','Silinen','Son vacuum'],
       ...ts.map(t=>[T[t.oid]?tn(t.oid):t.rel,t.data,t.toast,t.index,t.live,t.dead,t.seq,t.seqrows,t.idx,t.ins,t.upd,t.del,t.vac??''])]]]}
@@ -740,7 +741,7 @@ function report(){
   if(tab==='er'){const b=bounds(M.N);if(b[2]>b[3])[w,h]=[h,w];const t=erTiles(b,w-20,h-54);
     body=`<svg viewBox="${b.join(' ')}" style="display:block;width:${w-20}mm;height:${h-54}mm;margin-top:2mm">${erSvg(M,null,true,true)}${t.map}</svg><div class="legend" style="margin-top:3mm">${legendHtml()}</div>${t.pages}`}
   else if(tab==='dict')body=catalogTable(catalogTables());
-  else if(tab==='idx'&&IXR?.length)body=indexTable(IXR);// every row, not the page on the screen
+  else if(tab==='health'&&showingIndexTable()){if(!IXR?.length)throw Error('Filtreye uyan indeks kaydı yok.');body=indexTable(IXR);}// every row, not the page on the screen
   else if(tab==='imp'&&!im.res&&im.rows?.rows?.length){[w,h]=[h,w];body=`<h2>${esc(tn(im.t))}</h2><p class="dim">Ekrandaki sayfa: ${nf(im.rows.rows.length)} kayıt. Süzgece uyan bütün kayıtlar için Excel indir.</p>${tbl(im.rows.cols,im.rows.rows.map(x=>x.v))}`}
   else{const d=$('#doc')?.cloneNode(true);if(!d||!d.innerText.trim())throw Error(tab==='yukselt'?'Rapor, yükseltme bitince ya da "Geçmiş yükseltmeler"den bir iş açılınca alınır.':'Önce bir sonuç aç');d.querySelectorAll('[data-more]').forEach(x=>x.textContent=', '+x.dataset.tip);d.querySelectorAll('.noprint,.q').forEach(x=>x.remove());d.querySelectorAll('details').forEach(x=>x.open=true);body=d.innerHTML}
   return`<!doctype html><html lang="tr"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline'"><title>${esc(tab==='yukselt'?yk.is.d.sunucu:S.db)} - ${TABS[tab][0]}</title><style>${$('#shared').textContent}
@@ -762,14 +763,13 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-copy]');if
 /* ---- quick find (Ctrl+K): a table with everything that can be done with it, a view, a column, a screen, an action ---- */
 // what can be done with a table: screen, name, what it does, other words people use for it
 const ISLER=[['er','Diyagram','İlişkili tablolarıyla göster','iliski sema cizim er bag'],['imp','Kayıtlar','Kayıtlarını aç, silinirse ne olacağını gör','bagimlilik kayit veri satir sil etki filtre'],['dict','Katalog','Şema, tahmini kayıt sayısı','kolon tablo'],
-  ['idx','İndeksler','İlişki ve mekânsal kolonlarının indeksleri','index gist'],['aktar','Veri aktarımı','Bu tabloya dosyadan kayıt ekle','import iceri yukle csv excel shapefile geojson kml dosya']];
-const EKRAN={er:'er iliski sema cizim foreign key',imp:'silme etki kayit veri filtre dosya metadata',dict:'tablo kolon sema kayit sayisi liste',idx:'index gist eksik',dash:'boyut saglik grafik istatistik baglanti olu kayit en buyuk',aktar:'import iceri yukle csv excel shapefile shp geojson kml dosya',yukselt:'upgrade guncelleme versiyon postgis linux ssh yedek rapor gecmis'};
+  ['idx','İndeksler','İlişki ve mekânsal kolonlarının indeksleri','index gist']];
+const EKRAN={er:'er iliski sema cizim foreign key',imp:'silme etki kayit veri filtre dosya metadata',dict:'tablo kolon sema kayit sayisi liste',health:'indeks index gist eksik saglik analiz netdbhealth workspace geometri',dash:'boyut saglik grafik istatistik baglanti olu kayit en buyuk',yukselt:'upgrade guncelleme versiyon postgis linux ssh yedek rapor gecmis'};
 function tabloIs(k,o){
   if(k==='dict'){catalog={schema:T[o].schema,query:T[o].name,page:0};return show('dict')}
-  if(k==='idx'){show('idx');$('#ixq').value=tn(o);return $('#ixq').oninput()}
+  if(k==='idx'){openHealthIndexes();$('#ixq').value=tn(o);return $('#ixq').oninput()}
   sel=o;if(k==='er')er={...er,hops:1,pos:{},vb:null};
-  if(k==='aktar'){if(ia?.work){show('aktar');return msg('Süren işin bitmesini bekle, sonra başka tablo seç.',1)}
-    if(!ia||ia.res)ia=newIa();Object.assign(ia,{mode:'old',table:o,tgt:null,terr:'',chk:null,ek:0})}show(k)}
+  show(k)}
 // the whole diagram with views, moved to this one
 function viewAc(o){sel=0;er={...er,schema:'',hops:99,v:true,pos:{},vb:null};show('er');const n=M.N[o],r=$('#er').getBoundingClientRect();
   if(!n)return msg('Bu view diyagramda görünen hiçbir tablodan okumuyor.',1);er.vb=[n.x+W/2-r.width/2,n.y+n.h/2-r.height/2,r.width,r.height];$('#er').setAttribute('viewBox',er.vb.join(' '));renderEr()}
@@ -777,12 +777,13 @@ function viewAc(o){sel=0;er={...er,schema:'',hops:99,v:true,pos:{},vb:null};show
 function komutlar(){
   const bas=x=>()=>$(x).click(),ekran=TABS[tab][0],cik=[['#pdf','PDF indir','rapor cikti'],['#print','Yazdır','cikti yazici'],['#xlsx','Excel indir','cikti xlsx'],['#svg','SVG indir','cikti'],['#png','PNG indir','cikti resim']],kutu=(k,ad)=>[ad+(er[k]?' gizle':' göster'),'Diyagram','kolon view',()=>{er={...er,[k]:!er[k],pos:{},vb:null};show('er')}];
   return[...$('#out').hidden?[]:cik.filter(x=>!$(x[0]).hidden).map(([x,ad,w])=>[ad,ekran+' ekranı',w,bas(x)]),
-    ['Eksik indeksler','İndeksi olmayan ilişki kolonları','index yok',()=>{show('idx');$('#ixstate').value='Yok';$('#ixstate').onchange()}],
-    ['Metadata yükle',metadata.file||'Netigma dosyasındaki ilişkiler','config xml iliski',()=>{if(!$('#meta-load'))show('er');$('#meta-load').click()}],
+    ['İndeksler','Sağlık Analizi','index gist',openHealthIndexes],
+    ['Eksik indeksler','İndeksi olmayan ilişki kolonları','index yok',()=>{openHealthIndexes();$('#ixstate').value='Yok';$('#ixstate').onchange()}],
+    ['Metadata yükle',metadata.file||'Netigma dosyasındaki ilişkiler','config xml iliski',()=>{if(tab==='health')openHealthIndexes();else if(!$('#meta-load'))show('er');$('#meta-load').click()}],
     kutu('full','Tüm kolonları'),...S.views.length?[kutu('v','View\'ları')]:[],
     ...Object.keys(GRP).filter(g=>S.tables.some(t=>HID[t.oid]===g)).map(g=>[`${GRP[g]} tablolarını ${grpOn(g)?'gizle':'göster'}`,'Katalog, diyagram, indeks ve Pano','grup dahil',()=>{grpSet(g,!grpOn(g));show(tab)}]),
     ['Yapıyı yeniden oku','Yeni tablolar ve kolonlar görünür','yenile',bas('#reload')],
-    ['İlk kurulum','Kısıtlı kullanıcılar, okuma yetkisi','yetki parola dbmanager_user dbmanager_aktarim kullanici',run(async()=>{const x=await kurulumBox({...MEM.conn,db:S.db});if(!x)return;if(x.okuyan){msg('Parola değişti, yeni parolayla gir');$('#bye').click()}else{await refresh();show(tab)}})],
+    ['İlk kurulum','Kısıtlı kullanıcılar, okuma yetkisi','yetki parola dbmanager_user kullanici',run(async()=>{const x=await kurulumBox({...MEM.conn,db:S.db});if(!x)return;if(x.okuyan){msg('Parola değişti, yeni parolayla gir');$('#bye').click()}else{await refresh();show(tab)}})],
     ...S.dbs.filter(d=>d!==S.db).map(d=>[d,'Veritabanına geç','veritabani degistir db',()=>{$('#dbs').value=d;$('#dbs').onchange()}]),['Çıkış','Bağlantıyı kapat','cikis',bas('#bye')]]}
 function palette(ilk=''){
   // not over an open question, and not while another database opens
@@ -828,7 +829,7 @@ $('#lq').oninput=list;$('#li').onclick=e=>{const b=e.target.closest('[data-o]');
 // While a database opens nothing else can be clicked into the old one; if its structure can not be read, the server goes back too.
 $('#dbs').onchange=run(async()=>{const d=$('#dbs'),to=d.value,was=S.db;if(to===was)return;d.disabled=true;$('#main').innerHTML=loading('Veritabanı açılıyor');$('#nav').inert=true;
   try{await api('switch',{db:to});try{await load()}catch(e){await api('switch',{db:was}).catch(()=>{});throw e}}catch(e){d.value=was;show(tab);throw e}finally{d.disabled=false;$('#nav').inert=false}});
-$('#reload').onclick=run(async()=>{const b=$('#reload');b.disabled=true;try{await refresh();INF=null;show(tab);msg('Yapı yeniden okundu')}finally{b.disabled=false}});
+$('#reload').onclick=run(async()=>{const b=$('#reload');b.disabled=true;try{await refresh();show(tab);msg('Yapı yeniden okundu')}finally{b.disabled=false}});
 // the window changed size: same zoom, same corner
 addEventListener('resize',()=>{const v=$('#er');if(!S||tab!=='er'||!v||!er.vb||!erW)return;const r=v.getBoundingClientRect();if(!r.width)return;const s=erW/er.vb[2];er.vb[2]=r.width/s;er.vb[3]=r.height/s;erW=r.width;v.setAttribute('viewBox',er.vb.join(' '));scheduleErRender()});
 Promise.all([fetch('/api/mem').then(r=>r.json()).then(m=>{if(m&&typeof m==='object'&&!Array.isArray(m))MEM=m},()=>{}),fetch('/api/bilgi').then(r=>r.json()).then(b=>BILGI=b,()=>{})])

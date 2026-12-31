@@ -33,22 +33,22 @@ const checks=await js(`for(let i=0;i<150&&!metadata.file;i++)await ww(100);
   const samples=metadata.links.filter(f=>T[f.child].schema==='kurum_ornek'&&T[f.parent].schema==='kurum_ornek');
   const edges=erModel().L.filter(l=>l.act==='meta');
   const onDiagram=samples.every(f=>edges.some(l=>l.c===f.child&&l.p===f.parent));
-  show('idx');
-  const reportRows=Array.from(document.querySelectorAll('#doc tbody tr'),r=>Array.from(r.cells,c=>c.textContent));
+  openHealthIndexes();
+  const reportRows=Array.from(document.querySelectorAll('#ix-doc tbody tr'),r=>Array.from(r.cells,c=>c.textContent));
   const has=(table,col,status='Yok')=>reportRows.some(r=>r[0]===table&&r[1]===col&&r[3]===status);
   return [samples.length>=3,onDiagram,has('kurum_ornek.sozlesme_tebligat','sozlesme_id'),
     has('kurum_ornek.lojman','mulk_id','Var'),has('kurum_ornek.hisse','arsa_id'),
     has('kurum_ornek.sozlesme_tebligat','konum'),has('kurum_ornek.lojman','sinir','Var'),samples.length,metadata.skipped]`);
 ok('metadata bağları, ilişki indeksi ve GiST kontrolü',Array.isArray(checks)&&checks.slice(0,7).every(Boolean),checks);
 
-const scope=await js(`$('#ixstate').value='Yok';$('#ixstate').dispatchEvent(new Event('change'));$('#ixtype').value='GIST';$('#ixtype').dispatchEvent(new Event('change'));const rows=Array.from(document.querySelectorAll('#doc tbody tr'));const filtered=rows.length>0&&rows.every(r=>r.cells[2].textContent==='GIST'&&r.cells[3].textContent==='Yok');show('er');$('#choose').click();$('#lq').value='orders';$('#lq').dispatchEvent(new Event('input'));$('#li button[data-o]').click();return filtered&&er.hops===1&&T[er.focus].name==='orders'&&$('#list').hidden`);
+const scope=await js(`$('#ixstate').value='Yok';$('#ixstate').dispatchEvent(new Event('change'));$('#ixtype').value='GIST';$('#ixtype').dispatchEvent(new Event('change'));const rows=Array.from(document.querySelectorAll('#ix-doc tbody tr'));const filtered=rows.length>0&&rows.every(r=>r.cells[2].textContent==='GIST'&&r.cells[3].textContent==='Yok');show('er');$('#choose').click();$('#lq').value='orders';$('#lq').dispatchEvent(new Event('input'));$('#li button[data-o]').click();return filtered&&er.hops===1&&T[er.focus].name==='orders'&&$('#list').hidden`);
 ok('İndeks durum filtresi ve seçili tablonun diyagramı',scope===true,scope);
 const catalogFlow=await js(`show('dict');const input=$('#catalog-query');input.value='orders';input.dispatchEvent(new Event('input'));const row=$('#doc tbody tr');row.click();return [Array.from(document.querySelectorAll('#doc th'),x=>x.textContent),row.cells[1].textContent,row.isConnected]`);
 ok('katalog üç sütun gösterir ve satıra tıklanınca liste açık kalır',JSON.stringify(catalogFlow)===JSON.stringify([['Şema','Tablo','Tahmini kayıt sayısı'],'orders',true]),catalogFlow);
 const fl = await js(`sel=S.tables.find(t=>t.name==='orders').oid;im=newIm(sel);show('imp');await fetchRows();const filter=async(col,op,val)=>{document.querySelector('[data-col="'+im.rows.cols.indexOf(col)+'"]').click();$('#rules select').value=op;$('#rules input').value=val;$('#column-filter form').requestSubmit();for(let i=0;i<100&&!im.rows;i++)await ww(100)};await filter('id','<=','9');await filter('staff_id','=','2');const n=im.rows.rows.length;$('#grid tr[data-i]').click();$('#ig').click();await ww(1200);return n+' satır; '+$('#doc h2').innerText+' | '+$('#doc .dim').innerText`); ok('filtre ile seçim', String(fl).startsWith('3 satır'), fl);
 const catalogPages=await js(`await api('switch',{db:'big'});show('dict');await load();const first=$('#doc tbody tr').textContent;$('#doc [data-page="1"]').click();const second=$('#doc tbody tr').textContent;const count=document.querySelectorAll('#doc tbody tr').length;$('#doc [data-page="-1"]').click();return first!==second&&count===50&&$('#doc tbody tr').textContent===first`);
 ok('250 tabloluk katalogda sayfalama',catalogPages===true,catalogPages);
-const ixp=await js(`show('idx');await ww(300);const n=IXR.length,d=new DOMParser().parseFromString(report(),'text/html');return [n>200,document.querySelectorAll('#doc tbody tr').length,d.querySelectorAll('tbody tr').length===n,!!d.querySelector('button')]`);
+const ixp=await js(`openHealthIndexes();await ww(300);const n=IXR.length,d=new DOMParser().parseFromString(report(),'text/html');return [n>200,document.querySelectorAll('#ix-doc tbody tr').length,d.querySelectorAll('tbody tr').length===n,!!d.querySelector('button')]`);
 ok('indeks listesinin PDF\'inde ekrandaki sayfa değil bütün satırlar var',JSON.stringify(ixp)==='[true,200,true,false]',JSON.stringify(ixp));
 // the report of an upgrade: from the lines of the server, on the screen and for the PDF
 const RAPOR=`sayim\tkbs\ttablo\t2\t2
